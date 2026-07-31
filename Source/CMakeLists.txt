@@ -112,7 +112,8 @@ juce_add_plugin("${BaseTargetName}"
         VERSION "0.1.0"
         ICON_BIG "../assets/ui/dexedIcon.png"
         ICON_SMALL "../assets/ui/dexedIcon.png"
-        COMPANY_NAME "Digital Suburban"
+        COMPANY_NAME "Mixomo"
+        COMPANY_COPYRIGHT "Copyright 2026 Mixomo"
         IS_SYNTH TRUE
         NEEDS_MIDI_INPUT TRUE
         NEEDS_MIDI_OUTPUT FALSE

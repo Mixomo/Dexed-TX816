@@ -116,7 +116,7 @@ struct Tx816HelpPanel : public Component
         text.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff4b5155));
         text.setFont(juce::Font(14.0f));
 
-        for (auto* link : { &dexedLink, &miniDexedLink, &msfaLink }) {
+        for (auto* link : { &dexedLink, &miniDexedLink, &msfaLink, &mixomoLink }) {
             addAndMakeVisible(link);
             link->setColour(juce::HyperlinkButton::textColourId, juce::Colour(0xff6dc8c1));
         }
@@ -147,9 +147,10 @@ struct Tx816HelpPanel : public Component
         area.removeFromTop(30);
         auto footer = area.removeFromBottom(66);
         auto links = footer.removeFromTop(26);
-        dexedLink.setBounds(links.removeFromLeft(links.getWidth() / 3));
-        miniDexedLink.setBounds(links.removeFromLeft(links.getWidth() / 2));
-        msfaLink.setBounds(links);
+        dexedLink.setBounds(links.removeFromLeft(links.getWidth() / 4));
+        miniDexedLink.setBounds(links.removeFromLeft(links.getWidth() / 3));
+        msfaLink.setBounds(links.removeFromLeft(links.getWidth() / 2));
+        mixomoLink.setBounds(links);
         close.setBounds(footer.removeFromBottom(28).withSizeKeepingCentre(110, 28));
         area.removeFromBottom(8);
         text.setBounds(area);
@@ -160,6 +161,7 @@ private:
     juce::HyperlinkButton dexedLink { "Dexed", juce::URL("https://github.com/asb2m10/dexed") };
     juce::HyperlinkButton miniDexedLink { "MiniDexed", juce::URL("https://github.com/probonopd/MiniDexed") };
     juce::HyperlinkButton msfaLink { "msfa", juce::URL("https://github.com/google/music-synthesizer-for-android") };
+    juce::HyperlinkButton mixomoLink { "Mixomo/Dexed-TX816", juce::URL("https://github.com/Mixomo/Dexed-TX816") };
     juce::TextButton close { "CLOSE" };
 };
 
@@ -869,7 +871,7 @@ void DexedAudioProcessorEditor::showTx816Help()
         "EFFECTS\n"
         "REVERB on the clone row affects only the selected TF1. REVERB ALL in RACK FRAME enables or disables it across all eight TF1s. Its pronounced, gain-compensated dry/wet mix adds clearly audible ambience without an uncontrolled output jump. The master control follows the per-module states, and each yellow LED shows its module's actual reverb state. HELP is global and lives in RACK FRAME beside CONTROLS and KEYBOARD.\n\n"
         "PRESETS, DISPLAY AND SCALE\n"
-        "TX816 RAW recreates the unprocessed rack: all eight TF1s at concert pitch, centred, dry and gain-staged as eight mono outputs entering a mixer. Wide Sound spreads TF1 1-8 from L100 through L70, L35, L10, R10, R35, R70 to R100, with matching detune from -7.5 to +7.5 cents; REVERB ALL remains its optional modern ambience. RACK PRESET IMPORT/EXPORT stores the complete rack performance. TF1 PRESET IMPORT/EXPORT stores the selected module, including cartridge and voice. The red P01-P32 display is the active voice number. CONTROLS and KEYBOARD hide/show their sections. SCALE changes the fixed complete-interface scale; there is no free resize handle. ADVANCED EDITOR is bidirectional: its program, cartridge and parameter edits immediately update the selected TF1 rack display and controls; a temporary asterisk marks an edited selected program.\n\nPROJECT LINKS\nUse the links below for the upstream projects that informed TX816: Dexed, MiniDexed and msfa.";
+        "TX816 RAW recreates the unprocessed rack: all eight TF1s at concert pitch, centred, dry and gain-staged as eight mono outputs entering a mixer. Wide Sound spreads TF1 1-8 from L100 through L70, L35, L10, R10, R35, R70 to R100, with matching detune from -7.5 to +7.5 cents; REVERB ALL remains its optional modern ambience. RACK PRESET IMPORT/EXPORT stores the complete rack performance. TF1 PRESET IMPORT/EXPORT stores the selected module, including cartridge and voice. The red P01-P32 display is the active voice number. CONTROLS and KEYBOARD hide/show their sections. SCALE changes the fixed complete-interface scale; there is no free resize handle. ADVANCED EDITOR is bidirectional: its program, cartridge and parameter edits immediately update the selected TF1 rack display and controls; a temporary asterisk marks an edited selected program.\n\nPROJECT LINKS\nUse the links below for the upstream projects that informed TX816: Dexed, MiniDexed, msfa and Mixomo/Dexed-TX816.\n\nCREDITS\nDevelopment and TX816 integration: Mixomo\nhttps://github.com/Mixomo/Dexed-TX816\n\nLICENSES\nTX816 and the inherited Dexed/MiniDexed GPL components: GNU General Public License v3.0 or later; see the repository LICENSE.\nSynth_Dexed/MiniDexed and msfa files retain their upstream GPL-3.0 and Apache-2.0 notices where marked in source.\nJUCE 7: JUCE End User Licence Agreement, with AGPLv3 or commercial licensing; some JUCE modules are ISC-licensed as marked.\nVST3 SDK: Steinberg VST3 License or GPLv3, according to libs/vst3sdk/LICENSE.txt.\nMTS-ESP Client: permissive MIT-style license, copyright ODDSound Ltd.\nC++/CMake/MSVC: build language and toolchain credits; their respective compiler/build-system licenses apply.";
 
     DialogWindow::LaunchOptions options;
     options.content.setOwned(new Tx816HelpPanel(text));

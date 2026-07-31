@@ -105,6 +105,8 @@ LICENSE                    GPL-3.0-or-later license text
 
 ## Credits and licensing
 
-TX816 is a derivative work of [Dexed](https://github.com/asb2m10/dexed). Each rack TF1 runs the [Synth_Dexed](https://codeberg.org/dcoredump/Synth_Dexed) implementation used by [MiniDexed](https://github.com/probonopd/MiniDexed); its FM lineage originates in [music-synthesizer-for-android](https://github.com/google/music-synthesizer-for-android). The Advanced Editor and cartridge workflow remain derived from desktop Dexed.
+Dexed TX816 is developed and integrated by [Mixomo](https://github.com/Mixomo) and is published at [Mixomo/Dexed-TX816](https://github.com/Mixomo/Dexed-TX816). 
 
-The project is distributed under GPL-3.0-or-later; see [LICENSE](LICENSE). Vendored Synth_Dexed license texts are preserved in `Source/minidexed/`, and the `msfa` source retains its Apache-2.0 licensing as documented upstream. Preserve all upstream notices and license obligations when redistributing source or binaries.
+Dexed TX816 It is a derivative work of [Dexed](https://github.com/asb2m10/dexed). Each rack TF1 runs the [Synth_Dexed](https://codeberg.org/dcoredump/Synth_Dexed) implementation used by [MiniDexed](https://github.com/probonopd/MiniDexed); its FM lineage originates in [music-synthesizer-for-android](https://github.com/google/music-synthesizer-for-android). The Advanced Editor and cartridge workflow remain derived from desktop Dexed.
+
+The project source and inherited GPL components are distributed under GPL-3.0-or-later; see [LICENSE](LICENSE). Vendored Synth_Dexed/MiniDexed and msfa files retain their upstream GPL-3.0 and Apache-2.0 notices where marked. JUCE 7 is covered by its End User Licence Agreement, with AGPLv3 or commercial licensing; some JUCE modules are ISC-licensed as marked. The VST3 SDK is available under the Steinberg VST3 License or GPLv3 according to [`libs/vst3sdk/LICENSE.txt`](libs/vst3sdk/LICENSE.txt). MTS-ESP Client carries the permissive MIT-style license from ODDSound Ltd. The implementation is C++ built with CMake and MSVC; preserve all upstream notices and applicable license obligations when redistributing source or binaries.
