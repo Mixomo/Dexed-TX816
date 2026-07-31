@@ -1,0 +1,37 @@
+# CMake and IDE output
+/build*/
+/cmake-build-*/
+/Builds/
+/JuceLibraryCode/
+/.vs/
+/.idea/
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+
+# Native build products
+*.exe
+*.dll
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.obj
+*.vst3
+*.component
+*.app
+
+# Local tools and operating-system files
+.cache/
+.DS_Store
+Thumbs.db
+*.user
+*.suo
+*.VC.db
+*.VC.opendb
+
+# Local source archives and reference material; keep the provenance in README instead.
+/*-master.zip
+/MiniDexed-main.zip
+/source_master.zip
+/TX816E2.pdf
