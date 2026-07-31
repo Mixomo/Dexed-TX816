@@ -96,6 +96,7 @@ assets/                    UI resources and bundled DX7 programs
 libs/                      Vendored build dependencies: JUCE, VST3 SDK and tuning libraries
 Source/                    Plug-in, rack/TF1 adapter, editor and verification targets
 Source/minidexed/          Vendored Synth_Dexed sources used by every TF1
+VST3/                      Copy of the VST3 folder for installation
 Build-TX816.ps1            End-to-end PowerShell build script
 Build-TX816.bat            Batch launcher for the PowerShell script
 CMakeLists.txt             CMake entry point
