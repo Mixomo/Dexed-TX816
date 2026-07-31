@@ -17,7 +17,6 @@ compile_commands.json
 *.pdb
 *.ilk
 *.obj
-*.vst3
 *.component
 *.app
 
@@ -29,9 +28,3 @@ Thumbs.db
 *.suo
 *.VC.db
 *.VC.opendb
-
-# Local source archives and reference material; keep the provenance in README instead.
-/*-master.zip
-/MiniDexed-main.zip
-/source_master.zip
-/TX816E2.pdf
