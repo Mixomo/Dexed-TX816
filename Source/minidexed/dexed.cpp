@@ -25,6 +25,7 @@
 #include <arm_math.h>
 #include <limits.h>
 #include <cstdlib>
+#include <cmath>
 #include <stdint.h>
 #include <vector>
 #include "dexed.h"
@@ -39,9 +40,9 @@
 #include "compressor.h"
 
 
-Dexed::Dexed(uint8_t maxnotes, uint32_t rate)
+Dexed::Dexed(uint8_t maxnotes, double rate)
  : voices{nullptr},
-   samplerate{float32_t(rate)},
+   samplerate{static_cast<float32_t>(rate)},
    max_notes{maxnotes},
    engineMsfa{nullptr}, engineMkI{nullptr}, engineOpl{nullptr}
 #if !defined(TEENSYDUINO)
@@ -60,8 +61,11 @@ Dexed::Dexed(uint8_t maxnotes, uint32_t rate)
   fx.init(samplerate);
 
   currentNote = 0;
+  firstNotePriority = true;
+  keyPressSequence = 0;
   resetControllers();
   controllers.masterTune = 0;
+  controllers.rackDetune = 0;
   controllers.opSwitch = 0x3f; // enable all operators
   lastKeyDown = -1;
   lfo.reset(data + 137);
@@ -270,7 +274,7 @@ void Dexed::keydown(uint8_t pitch, uint8_t velo) {
         voices[i].held = hold;
         voices[i].live = true;
         voices[i].dx7_note->init(data, pitch, velo, pitch, porta, &controllers);
-        voices[i].key_pressed_timer = millis();
+        voices[i].key_pressed_timer = ++keyPressSequence;
         return;
       }
     }
@@ -285,7 +289,14 @@ void Dexed::keydown(uint8_t pitch, uint8_t velo) {
       if (monoMode)
         break;
 
-      // no free sound slot found, so use the oldest note slot
+      // A TF1/DX7 in poly mode uses first-note priority: once all 16
+      // voices are occupied, preserve the existing notes and ignore the
+      // newest note. The legacy MiniDexed oldest-voice stealing path is
+      // retained when firstNotePriority is explicitly disabled.
+      if (firstNotePriority)
+        return;
+
+      // Legacy fallback: no free sound slot found, use the oldest note slot.
       for (uint8_t n = 0; n < used_notes; n++)
       {
         if (voices[n].key_pressed_timer < min_timer)
@@ -303,7 +314,8 @@ void Dexed::keydown(uint8_t pitch, uint8_t velo) {
       keydown_counter--;
     }
 
-    if (!voices[note].keydown && !voices[note].sostenuted)
+    if (!voices[note].keydown && !voices[note].sustained
+        && !voices[note].sostenuted && !voices[note].held)
     {
       if ( hold )
       {
@@ -341,7 +353,7 @@ void Dexed::keydown(uint8_t pitch, uint8_t velo) {
       voices[note].dx7_note->init(data, pitch, velo, srcnote, porta, &controllers);
       if ( data[136] )
         voices[note].dx7_note->oscSync();
-      voices[i].key_pressed_timer = millis();
+      voices[note].key_pressed_timer = ++keyPressSequence;
       keydown_counter++;
       break;
     }
@@ -361,12 +373,11 @@ void Dexed::keydown(uint8_t pitch, uint8_t velo) {
           voices[note].dx7_note->transferSignal(*voices[i].dx7_note);
           break;
         }
-        if ( voices[i].midi_note < pitch ) {
-          voices[i].live = false;
-          voices[note].dx7_note->transferState(*voices[i].dx7_note);
-          break;
-        }
-        return;
+        // TF1 mono mode is last-note priority. The newly received key
+        // always becomes the sounding voice, independent of pitch.
+        voices[i].live = false;
+        voices[note].dx7_note->transferState(*voices[i].dx7_note);
+        break;
       }
     }
   }
@@ -396,16 +407,16 @@ void Dexed::keyup(uint8_t pitch) {
   }
 
   if ( monoMode ) {
-    int8_t highNote = -1;
-    uint8_t target = 0;
-    for (int8_t i = 0; i < used_notes; i++) {
-      if ( voices[i].keydown && voices[i].midi_note > highNote ) {
+    uint32_t newestSequence = 0;
+    int target = -1;
+    for (uint8_t i = 0; i < used_notes; i++) {
+      if (voices[i].keydown && voices[i].key_pressed_timer >= newestSequence) {
         target = i;
-        highNote = voices[i].midi_note;
+        newestSequence = voices[i].key_pressed_timer;
       }
     }
 
-    if ( highNote != -1 && voices[note].live ) {
+    if (target >= 0 && voices[note].live) {
       voices[note].live = false;
       voices[note].key_pressed_timer = 0;
       voices[target].live = true;
@@ -1058,9 +1069,41 @@ void Dexed::ControllersRefresh(void)
 
 void Dexed::setMasterTune(int8_t mastertune)
 {
-  mastertune = constrain(mastertune, -99, 99);
+  setMasterTunePrecise(static_cast<double>(constrain(mastertune, -99, 99)));
+}
 
-  controllers.masterTune = (int(mastertune / 100.0 * 0x4000) << 11) * (1.0 / 12.0);
+void Dexed::setMasterTunePrecise(double cents)
+{
+  cents = constrain(cents, -99.0, 99.0);
+  const double pitchUnits = (cents / 100.0) * 0x4000 * (1 << 11) / 12.0;
+  controllers.masterTune = static_cast<int32_t>(std::llround(pitchUnits));
+}
+
+void Dexed::setFirstNotePriority(bool enabled)
+{
+  firstNotePriority = enabled;
+}
+
+void Dexed::releaseAllNotes()
+{
+  for (uint8_t i = 0; i < max_notes; ++i)
+  {
+    if (!voices[i].live)
+      continue;
+    voices[i].keydown = false;
+    voices[i].sustained = false;
+    voices[i].sostenuted = false;
+    voices[i].held = false;
+    voices[i].key_pressed_timer = 0;
+    voices[i].dx7_note->keyup();
+  }
+  sustain = false;
+}
+
+void Dexed::setRackDetunePrecise(double cents)
+{
+  const double pitchUnits = (cents / 100.0) * 0x4000 * (1 << 11) / 12.0;
+  controllers.rackDetune = static_cast<int32_t>(std::llround(pitchUnits));
 }
 
 int8_t Dexed::getMasterTune(void)

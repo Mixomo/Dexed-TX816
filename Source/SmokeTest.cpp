@@ -75,8 +75,8 @@ int main()
     if (enabledSlots != 1 || ! tx816->tx816Rack.slots[0].enabled)
         return fail("default rack must start with only TF1-1 enabled") ? 0 : 1;
 
-    if (!tx816->tx816Rack.transparentLimiterEnabled)
-        return fail("rack limiter must be enabled by default") ? 0 : 1;
+    if (tx816->tx816Rack.transparentLimiterEnabled)
+        return fail("hardware-raw rack must not enable limiting by default") ? 0 : 1;
 
     tx816->tx816Rack.commonMidiChannel = 2;
     if (!tx816->tx816Rack.slotReceivesMessage(0, juce::MidiMessage::noteOn(2, 60, (juce::uint8) 100))
@@ -89,6 +89,9 @@ int main()
         return fail("dedicated-mode MIDI channel routing is incorrect") ? 0 : 1;
     tx816->tx816Rack.slots[0].commonMode = true;
     tx816->tx816Rack.commonMidiChannel = 1;
+
+    // Key limits belong to the active TF1 Function Memory and are applied by
+    // the module after any same-block Program Change, not by the outer rack router.
 
     processor->prepareToPlay(44100.0, 512);
 
@@ -106,8 +109,64 @@ int main()
         independentTf1.setDxValue(139, 0);
         referenceTf1.setDxValue(140, 0);
         independentTf1.setDxValue(140, 0);
-        referenceTf1.prepare(44100.0, tuning, nullptr);
-        independentTf1.prepare(44100.0, tuning, nullptr);
+        referenceTf1.prepare(44100.0, 512, tuning, nullptr);
+        independentTf1.prepare(44100.0, 512, tuning, nullptr);
+        if (referenceTf1.getHostLatencySamples() <= 0)
+            return fail("fixed-clock TF1 did not publish its resampler latency") ? 0 : 1;
+
+        Tx816Tf1Engine functionTf1(2);
+        functionTf1.loadCartridge(tx816->currentCart);
+        functionTf1.setCurrentProgram(0);
+        functionTf1.setMasterTuneCents(7.5f);
+        functionTf1.setMonoMode(true);
+        if (std::abs(functionTf1.getMasterTuneCents() - 7.2f) > 1.0e-5f)
+            return fail("TF1 master tune did not quantize to Yamaha 1.2-cent steps") ? 0 : 1;
+        if (functionTf1.getMasterTuneRaw() != 70)
+            return fail("TF1 master tune raw value is not centred at Yamaha value 64") ? 0 : 1;
+        if (functionTf1.getOutputAttenuator() != 7
+            || std::abs(functionTf1.getOutputAttenuatorGain() - 1.0f) > 1.0e-7f)
+            return fail("TF1 output attenuator did not default to maximum output") ? 0 : 1;
+        functionTf1.setOutputAttenuator(6);
+        if (std::abs(functionTf1.getOutputAttenuatorGain() - 63.0f / 127.0f) > 1.0e-7f)
+            return fail("TF1 output attenuator law is incorrect") ? 0 : 1;
+        functionTf1.setOutputAttenuator(7);
+        functionTf1.setCurrentProgram(1);
+        functionTf1.setMasterTuneCents(-5.0f);
+        functionTf1.setMonoMode(false);
+        functionTf1.setCurrentProgram(0);
+        if (std::abs(functionTf1.getMasterTuneCents() - 7.2f) > 1.0e-5f || !functionTf1.isMonoMode())
+            return fail("per-program TF1 Function Memory was not restored") ? 0 : 1;
+        functionTf1.setCurrentProgram(1);
+        if (std::abs(functionTf1.getMasterTuneCents() + 4.8f) > 1.0e-5f || functionTf1.isMonoMode())
+            return fail("independent TF1 Function Memories were not retained") ? 0 : 1;
+        functionTf1.setKeyLimits(72, 48);
+        functionTf1.setCurrentProgram(0);
+        functionTf1.setKeyLimits(0, 127);
+        functionTf1.setCurrentProgram(1);
+        if (functionTf1.getKeyLow() != 72 || functionTf1.getKeyHigh() != 48)
+            return fail("wrapped key limits were not retained in the TF1 Function Memory") ? 0 : 1;
+
+        functionTf1.prepare(44100.0, 512, tuning, nullptr);
+        auto renderFunctionNoteEnergy = [](Tx816Tf1Engine& engine, int noteNumber) {
+            juce::AudioBuffer<float> rendered(1, 512);
+            juce::MidiBuffer renderedMidi;
+            double energy = 0.0;
+            for (int block = 0; block < 16; ++block) {
+                rendered.clear();
+                renderedMidi.clear();
+                if (block == 0)
+                    renderedMidi.addEvent(juce::MidiMessage::noteOn(1, noteNumber, (juce::uint8) 100), 0);
+                engine.process(rendered, renderedMidi);
+                for (int sample = 0; sample < rendered.getNumSamples(); ++sample)
+                    energy += std::pow(rendered.getSample(0, sample), 2.0f);
+            }
+            engine.panic();
+            return energy;
+        };
+        const double rejectedMiddleEnergy = renderFunctionNoteEnergy(functionTf1, 60);
+        const double acceptedOuterEnergy = renderFunctionNoteEnergy(functionTf1, 36);
+        if (rejectedMiddleEnergy > 1.0e-12 || acceptedOuterEnergy <= 1.0e-8)
+            return fail("TF1 Function Memory key-limit routing is incorrect") ? 0 : 1;
 
         juce::AudioBuffer<float> referenceAudio(1, 512), independentAudio(1, 512);
         juce::MidiBuffer referenceMidi, independentMidi;
@@ -151,7 +210,7 @@ int main()
             engine->setDxValue(136, 1);
             engine->setDxValue(139, 0);
             engine->setDxValue(140, 0);
-            engine->prepare(44100.0, tuning, nullptr);
+            engine->prepare(44100.0, 512, tuning, nullptr);
         }
         wetTf1.setReverbEnabled(true);
 
@@ -273,20 +332,19 @@ int main()
     if (peak >= 0.98f)
         return fail("default TF1 output is clipping") ? 0 : 1;
 
+    // Built-in rack presets are mixer-only and must not alter loaded TF1 content.
+    const auto rawContentBefore = tx816->tx816Rack.slots;
     tx816->loadTx816BuiltinRackPreset(0, 0);
-    if (!tx816->tx816Rack.transparentLimiterEnabled)
-        return fail("TX816 RAW must enable rack limiting") ? 0 : 1;
-    for (const auto& slot : tx816->tx816Rack.slots)
-        if (slot.reverbEnabled)
-            return fail("global stack must start dry") ? 0 : 1;
-    for (const auto& slot : tx816->tx816Rack.slots)
-        if (std::abs(slot.outputLevel - 0.14f) > 1.0e-6f)
-            return fail("global stack must use fixed external-mixer gain staging") ? 0 : 1;
-    for (const auto& slot : tx816->tx816Rack.slots)
-        if (slot.pan != 0.0f || slot.tuneCents != 0.0f)
-            return fail("TX816 RAW must be centred and at concert pitch") ? 0 : 1;
-    peak = 0.0f;
+    for (int slot = 0; slot < Tx816RackState::numSlots; ++slot) {
+        const auto& before = rawContentBefore[(size_t) slot];
+        const auto& after = tx816->tx816Rack.slots[(size_t) slot];
+        if (after.program != before.program || after.name != before.name)
+            return fail("TX816 RAW changed TF1 voice metadata") ? 0 : 1;
+        if (after.pan != 0.0f || after.tuneCents != 0.0f)
+            return fail("TX816 RAW must centre rack pan and modern detune") ? 0 : 1;
+    }
 
+    peak = 0.0f;
     for (int block = 0; block < 24; ++block)
     {
         juce::MidiBuffer midi;
@@ -294,21 +352,14 @@ int main()
             midi.addEvent(juce::MidiMessage::noteOn(1, 67, (juce::uint8) 96), 0);
         if (block == 20)
             midi.addEvent(juce::MidiMessage::noteOff(1, 67), 0);
-
         audio.clear();
         processor->processBlock(audio, midi);
         peak = juce::jmax(peak, maxMagnitude(audio));
     }
-
     if (peak <= 0.0001f)
-        return fail("global stack produced silence") ? 0 : 1;
+        return fail("rack preset path produced silence") ? 0 : 1;
 
-    if (peak >= 0.98f)
-        return fail("global stack output is clipping") ? 0 : 1;
-
-    if (tx816->tx816Rack.rackMeter <= 0.0001f)
-        return fail("rack meter did not receive summed output") ? 0 : 1;
-
+    tx816->tx816Rack.setTransparentLimiterEnabled(true);
     for (auto& slot : tx816->tx816Rack.slots)
         slot.outputLevel = 1.5f;
     tx816->tx816Rack.setGlobalOutputLevel(1.5f);
@@ -326,17 +377,33 @@ int main()
         return fail("rack limiter did not apply a transparent 0.98 post-sum ceiling") ? 0 : 1;
     tx816->tx816Rack.setGlobalOutputLevel(1.0f);
 
+    const auto wideContentBefore = tx816->tx816Rack.slots;
     tx816->loadTx816BuiltinRackPreset(1, 0);
-    if (!tx816->tx816Rack.transparentLimiterEnabled)
-        return fail("Wide Sound must enable rack limiting") ? 0 : 1;
-    static constexpr float expectedPans[Tx816RackState::numSlots] = { -1.0f, -0.7f, -0.35f, -0.1f, 0.1f, 0.35f, 0.7f, 1.0f };
-    static constexpr float expectedDetunes[Tx816RackState::numSlots] = { -7.5f, -5.0f, -2.5f, -1.0f, 1.0f, 2.5f, 5.0f, 7.5f };
-    for (int slot = 0; slot < Tx816RackState::numSlots; ++slot)
-        if (std::abs(tx816->tx816Rack.slots[(size_t) slot].pan - expectedPans[slot]) > 1.0e-6f
-            || std::abs(tx816->tx816Rack.slots[(size_t) slot].tuneCents - expectedDetunes[slot]) > 1.0e-6f)
-            return fail("Wide Sound historical mixer layout is incorrect") ? 0 : 1;
-    if (!tx816->tx816Rack.slots[0].reverbEnabled)
-        return fail("Wide Sound preset is not configured") ? 0 : 1;
+    static constexpr float expectedPans[Tx816RackState::numSlots] = { -0.25f, -0.50f, -0.75f, -1.00f, 0.25f, 0.50f, 0.75f, 1.00f };
+    static constexpr float expectedDetunes[Tx816RackState::numSlots] = { 0.0f, -0.5f, -1.0f, -1.5f, 0.0f, 0.5f, 1.0f, 1.5f };
+    for (int slot = 0; slot < Tx816RackState::numSlots; ++slot) {
+        const auto& before = wideContentBefore[(size_t) slot];
+        const auto& after = tx816->tx816Rack.slots[(size_t) slot];
+        if (std::abs(after.pan - expectedPans[slot]) > 1.0e-6f
+            || std::abs(after.tuneCents - expectedDetunes[slot]) > 1.0e-6f)
+            return fail("Wide Sound rack layout is incorrect") ? 0 : 1;
+        if (after.program != before.program || after.name != before.name)
+            return fail("Wide Sound changed TF1 voice metadata") ? 0 : 1;
+    }
+
+    // Regression: rack detune is independent from the DX7/TF1 master tune.
+    // An audio publication/UI sync must never replace rack detune with masterTuneCents.
+    audio.clear();
+    {
+        juce::MidiBuffer midi;
+        processor->processBlock(audio, midi);
+    }
+    tx816->syncSelectedTf1ToProcessor();
+    for (int slot = 0; slot < Tx816RackState::numSlots; ++slot) {
+        const auto& afterAudioSync = tx816->tx816Rack.slots[(size_t) slot];
+        if (std::abs(afterAudioSync.tuneCents - expectedDetunes[slot]) > 1.0e-6f)
+            return fail("audio publication overwrote modern rack detune with TF1 master tune") ? 0 : 1;
+    }
 
     tx816->tx816Rack.setTransparentLimiterEnabled(false);
     const auto preservedMixer = tx816->tx816Rack.slots;

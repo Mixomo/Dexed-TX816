@@ -1,10 +1,6 @@
 /*
- * TX816 rack layer for Dexed.
- *
- * This file intentionally keeps the first TX816 milestone as a lightweight
- * state model. The DSP engine is still Dexed's single DX7 engine; this state is
- * the anchor for growing toward eight TF1 engines without tangling that refactor
- * into the existing processor/editor code.
+ * TX816 rack state. Each slot owns an independent fixed-clock TF1 engine;
+ * this model contains routing and modern mixer conveniences around those engines.
  */
 
 #pragma once
@@ -48,7 +44,7 @@ struct Tx816RackState
     int selectedSlot = 0;
     float globalOutputLevel = 1.0f;
     float rackMeter = 0.0f;
-    bool transparentLimiterEnabled = true;
+    bool transparentLimiterEnabled = false;
     std::array<Tx816Tf1SlotState, numSlots> slots;
 
     Tx816RackState();

@@ -231,7 +231,7 @@ void Dx7Note::compute(int32_t *buf, int32_t lfo_val, int32_t lfo_delay, const Co
       pb = (pb * (8191 / stp)) << 11;
     }
   }
-  int32_t pitch_base = pb + ctrls->masterTune;
+  int32_t pitch_base = pb + ctrls->masterTune + ctrls->rackDetune;
   pitch_mod += pitch_base;
 
   // ==== AMP MOD ====

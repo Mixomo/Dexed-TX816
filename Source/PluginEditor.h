@@ -34,7 +34,7 @@
 */
 class DexedAudioProcessorEditor  : public AudioProcessorEditor, public ComboBox::Listener, public Button::Listener,
                                    public Slider::Listener, public Timer,
-                                   public FileDragAndDropTarget, public KeyListener {
+                                   public FileDragAndDropTarget, public KeyListener, public MouseListener {
     MidiKeyboardComponent midiKeyboard;
     OperatorEditor operators[6];
     Colour background;
@@ -56,6 +56,7 @@ class DexedAudioProcessorEditor  : public AudioProcessorEditor, public ComboBox:
     void resized() override;
     void buttonClicked(Button* button) override;
     void sliderValueChanged(Slider* slider) override;
+    void mouseDown(const MouseEvent& event) override;
     void updateModuleControls();
     void rebuildCustomPresetMenus();
     void showTx816Help();
@@ -96,7 +97,7 @@ class DexedAudioProcessorEditor  : public AudioProcessorEditor, public ComboBox:
     TextButton moduleExportButton;
     TextButton helpButton;
     TextButton rackReverbButton;
-    TextButton moduleReverbButton;
+    TextButton resetModuleButton;
     ToggleButton controlsVisibleButton;
     ToggleButton keyboardVisibleButton;
     ToggleButton globalLimiterButton;

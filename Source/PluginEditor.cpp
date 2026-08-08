@@ -281,8 +281,7 @@ DexedAudioProcessorEditor::DexedAudioProcessorEditor (DexedAudioProcessor* owner
     setupButton(masterExportButton, "EXPORT");
     setupButton(moduleImportButton, "IMPORT");
     setupButton(moduleExportButton, "EXPORT");
-    setupButton(moduleReverbButton, "REVERB");
-    moduleReverbButton.setClickingTogglesState(true);
+    setupButton(resetModuleButton, "RESET");
     setupButton(helpButton, "HELP");
     moduleDropdown->removeChildComponent(&masterImportButton);
     moduleDropdown->removeChildComponent(&masterExportButton);
@@ -324,8 +323,14 @@ DexedAudioProcessorEditor::DexedAudioProcessorEditor (DexedAudioProcessor* owner
     };
 
     setupSlider(panSlider, -1.0, 1.0, 0.01, 0.0);
-    setupSlider(tuneSlider, -75.0, 75.0, 0.1, 0.0);
+    setupSlider(tuneSlider, -100.0, 100.0, 0.01, 0.0);
     setupSlider(volumeSlider, 0.0, 1.5, 0.01, 1.0);
+    panSlider.setDoubleClickReturnValue(true, 0.0);
+    tuneSlider.setDoubleClickReturnValue(true, 0.0);
+    volumeSlider.setDoubleClickReturnValue(true, 1.0);
+    panSlider.addMouseListener(this, false);
+    tuneSlider.addMouseListener(this, false);
+    volumeSlider.addMouseListener(this, false);
 
     // OPERATORS
     advancedPanel.addChildComponent(&(operators[0]));
@@ -465,7 +470,7 @@ void DexedAudioProcessorEditor::resized() {
     cloneTarget.setBounds(row.removeFromLeft(96).reduced(4, 2));
     cloneModuleButton.setBounds(row.removeFromLeft(90).reduced(5, 2));
     row.removeFromLeft(330);
-    moduleReverbButton.setBounds(row.removeFromLeft(140).reduced(5, 2));
+    resetModuleButton.setBounds(row.removeFromLeft(140).reduced(5, 2));
 
     if (showRackKeyboard) {
         auto keyboardArea = area.removeFromBottom(TX816_KEYBOARD_HEIGHT).reduced(0, 8);
@@ -689,8 +694,10 @@ void DexedAudioProcessorEditor::buttonClicked(Button* button) {
         processor->unloadTx816Slot(slot);
     } else if (button == &cloneModuleButton) {
         processor->cloneTx816Slot(slot, cloneTarget.getSelectedId() - 1);
-    } else if (button == &moduleReverbButton) {
-        processor->setTx816SlotReverb(slot, moduleReverbButton.getToggleState());
+    } else if (button == &resetModuleButton) {
+        processor->setTx816SlotPan(slot, 0.0f);
+        processor->setTx816SlotTune(slot, 0.0f);
+        processor->setTx816SlotVolume(slot, 1.0f);
     } else if (button == &rackReverbButton) {
         bool allEnabled = true;
         for (const auto& tf1 : processor->tx816Rack.slots)
@@ -756,6 +763,23 @@ void DexedAudioProcessorEditor::sliderValueChanged(Slider* slider) {
         processor->tx816Rack.setGlobalOutputLevel((float) globalVolumeSlider.getValue());
 
     tx816Rack.repaint();
+}
+
+void DexedAudioProcessorEditor::mouseDown(const MouseEvent& event) {
+    if (!event.mods.isRightButtonDown())
+        return;
+
+    const int slot = processor->tx816Rack.selectedSlot;
+    if (event.eventComponent == &panSlider)
+        processor->setTx816SlotPan(slot, 0.0f);
+    else if (event.eventComponent == &tuneSlider)
+        processor->setTx816SlotTune(slot, 0.0f);
+    else if (event.eventComponent == &volumeSlider)
+        processor->setTx816SlotVolume(slot, 1.0f);
+    else
+        return;
+
+    updateModuleControls();
 }
 
 void DexedAudioProcessorEditor::timerCallback() {
@@ -827,7 +851,6 @@ void DexedAudioProcessorEditor::updateModuleControls() {
     volumeSlider.setValue(tf1.outputLevel, dontSendNotification);
     globalVolumeSlider.setValue(processor->tx816Rack.globalOutputLevel, dontSendNotification);
     globalLimiterButton.setToggleState(processor->tx816Rack.transparentLimiterEnabled, dontSendNotification);
-    moduleReverbButton.setToggleState(tf1.reverbEnabled, dontSendNotification);
     bool allReverb = true;
     for (const auto& rackTf1 : processor->tx816Rack.slots) {
         allReverb = allReverb && rackTf1.reverbEnabled;
@@ -861,17 +884,17 @@ void DexedAudioProcessorEditor::rebuildCustomPresetMenus()
 void DexedAudioProcessorEditor::showTx816Help()
 {
     const String text = "RACK FRAME\n"
-        "The upper rack is eight TF1 FM tone generators. Click a TF1 to select it. OUT identifies the selected module; the short bar below it is the summed rack output meter. Each TF1 has LOAD, LOCK, ACT and ERR indicators, MUTE/SOLO buttons, plus a yellow REVERB status LED.\n\n"
+        "The upper rack is eight TF1 FM tone generators. Click a TF1 to select it. OUT identifies the selected module; the short bar below it is the summed rack output meter. Each TF1 has LOAD, LOCK, ACT and ERR indicators plus MUTE/SOLO controls.\n\n"
         "SOUND ENGINE\n"
-        "Every TF1 is an isolated instance of the Synth_Dexed core used by MiniDexed. The base engine follows MiniDexed's default EngineType=1 MKI path, matching Dexed desktop's MkI engine selection while retaining Synth_Dexed voice allocation, oscillator/envelope/LFO arithmetic, DC blocking, velocity modes and deterministic tone-generator start behaviour. Volume, constant-power pan and detune remain external per-TF1 mixer controls; the rack master follows MiniDexed's squared volume law. RACK LIMITER and REVERB are optional post-engine additions.\n\n"
+        "Every TF1 is an isolated Synth_Dexed/MiniDexed MKI engine running in a fixed 49.096354 kHz domain derived from the documented 9.4265 MHz TF1 master clock. Host-rate conversion happens after the raw module path, so envelope, LFO, portamento and oscillator timing no longer change with the DAW sample rate. Poly mode is not capped to the original sixteen hardware voices; mono mode uses last-note priority. Each program owns its Yamaha-quantized Function state, including 1.2-cent master tune and the eight-step TF1 output attenuator. Volume, constant-power pan and the rack master remain modern external mixer controls. RACK LIMITER and REVERB are optional post-engine additions.\n\n"
         "MODULE CONTROLS\n"
-        "LOAD installs the selected TF1 in the mix; UNLOAD returns it to NO VOICE. LOAD CART imports a DX7 32-voice cartridge. PROGRAM selects P01-P32 in that cartridge. VOLUME, PAN and DETUNE are the selected TF1 rack-mixer controls. CLONE copies its cartridge, voice and front-panel state to the chosen destination.\n\n"
+        "LOAD installs the selected TF1 in the mix; UNLOAD returns it to NO VOICE. LOAD CART imports a DX7 32-voice cartridge. PROGRAM selects P01-P32 in that cartridge. VOLUME, PAN and DETUNE are the selected TF1 rack-mixer controls. DETUNE is a continuous modern post-Function pitch offset and never edits the Yamaha master-tune memory. RESET returns Volume, Pan and Detune to their neutral defaults. Double-click or right-click any of those sliders to reset that slider. CLONE copies its cartridge, voice and front-panel state to the chosen destination.\n\n"
         "UNISON AND LEVEL\n"
-        "UNISON STACK copies the selected cartridge and program into all eight independent TF1s, enables COMMON routing and sets every TF1 mixer level to the safe TX816 RAW value. It preserves the current rack preset's pan, detune, reverb and RACK LIMITER settings. RACK LIMITER starts enabled and every bundled rack preset re-enables it; it applies only a transparent post-sum peak ceiling at 0.98 and has no compressor threshold, ratio or release behaviour. CLONE TO defaults to the next TF1 on the right, wrapping TF1-8 back to TF1-1.\n\n"
+        "UNISON STACK copies the selected cartridge, program and complete Function bank into all eight independent TF1s, enables COMMON routing and sets every TF1 mixer level to the safe stacking value. It preserves the current rack preset's pan, detune, reverb and RACK LIMITER settings. RACK LIMITER is an independent modern post-sum option with a peak ceiling at 0.98. Muting or soloing excludes a TF1 from the mix without stopping its internal clock, envelopes or phase. CLONE TO defaults to the next TF1 on the right, wrapping TF1-8 back to TF1-1.\n\n"
         "EFFECTS\n"
-        "REVERB on the clone row affects only the selected TF1. REVERB ALL in RACK FRAME enables or disables it across all eight TF1s. Its pronounced, gain-compensated dry/wet mix adds clearly audible ambience without an uncontrolled output jump. The master control follows the per-module states, and each yellow LED shows its module's actual reverb state. HELP is global and lives in RACK FRAME beside CONTROLS and KEYBOARD.\n\n"
+        "REVERB ALL in RACK FRAME enables or disables the optional post-engine ambience across all eight TF1s. The per-module reverb GUI control has been removed. HELP is global and lives in RACK FRAME beside CONTROLS and KEYBOARD.\n\n"
         "PRESETS, DISPLAY AND SCALE\n"
-        "TX816 RAW recreates the unprocessed rack: all eight TF1s at concert pitch, centred, dry and gain-staged as eight mono outputs entering a mixer. Wide Sound spreads TF1 1-8 from L100 through L70, L35, L10, R10, R35, R70 to R100, with matching detune from -7.5 to +7.5 cents; REVERB ALL remains its optional modern ambience. RACK PRESET IMPORT/EXPORT stores the complete rack performance. TF1 PRESET IMPORT/EXPORT stores the selected module, including cartridge and voice. The red P01-P32 display is the active voice number. CONTROLS and KEYBOARD hide/show their sections. SCALE changes the fixed complete-interface scale; there is no free resize handle. ADVANCED EDITOR is bidirectional: its program, cartridge and parameter edits immediately update the selected TF1 rack display and controls; a temporary asterisk marks an edited selected program.\n\nPROJECT LINKS\nUse the links below for the upstream projects that informed TX816: Dexed, MiniDexed, msfa and Mixomo/Dexed-TX816.\n\nCREDITS\nDevelopment and TX816 integration: Mixomo\nhttps://github.com/Mixomo/Dexed-TX816\n\nLICENSES\nTX816 and the inherited Dexed/MiniDexed GPL components: GNU General Public License v3.0 or later; see the repository LICENSE.\nSynth_Dexed/MiniDexed and msfa files retain their upstream GPL-3.0 and Apache-2.0 notices where marked in source.\nJUCE 7: JUCE End User Licence Agreement, with AGPLv3 or commercial licensing; some JUCE modules are ISC-licensed as marked.\nVST3 SDK: Steinberg VST3 License or GPLv3, according to libs/vst3sdk/LICENSE.txt.\nMTS-ESP Client: permissive MIT-style license, copyright ODDSound Ltd.\nC++/CMake/MSVC: build language and toolchain credits; their respective compiler/build-system licenses apply.";
+        "TX816 RAW centres the rack Pan and modern Detune controls without changing loaded TF1 content, reverb state, limiter state or internal master tune. The 0.14 per-module level used by UNISON STACK is external mixer headroom for combining eight mono outputs without clipping; it does not alter the internal TF1 engine. Wide Sound uses Pan -0.25, -0.50, -0.75, -1.00, +0.25, +0.50, +0.75, +1.00 and Detune 0.0, -0.5, -1.0, -1.5, 0.0, +0.5, +1.0, +1.5 cents. RACK PRESET IMPORT/EXPORT stores rack/mixer state only and never changes voices, cartridges, banks or TF1 Function Memories. TF1 PRESET IMPORT/EXPORT stores cartridge, voice and all 32 Function Memories. The red P01-P32 display is the active voice number. CONTROLS and KEYBOARD hide/show their sections. SCALE changes the fixed complete-interface scale; there is no free resize handle. ADVANCED EDITOR is bidirectional: its program, cartridge and parameter edits immediately update the selected TF1 rack display and controls; a temporary asterisk marks an edited selected program.\n\nPROJECT LINKS\nUse the links below for the upstream projects that informed TX816: Dexed, MiniDexed, msfa and Mixomo/Dexed-TX816.\n\nCREDITS\nDevelopment and TX816 integration: Mixomo\nhttps://github.com/Mixomo/Dexed-TX816\n\nLICENSES\nTX816 and the inherited Dexed/MiniDexed GPL components: GNU General Public License v3.0 or later; see the repository LICENSE.\nSynth_Dexed/MiniDexed and msfa files retain their upstream GPL-3.0 and Apache-2.0 notices where marked in source.\nJUCE 7: JUCE End User Licence Agreement, with AGPLv3 or commercial licensing; some JUCE modules are ISC-licensed as marked.\nVST3 SDK: Steinberg VST3 License or GPLv3, according to libs/vst3sdk/LICENSE.txt.\nMTS-ESP Client: permissive MIT-style license, copyright ODDSound Ltd.\nC++/CMake/MSVC: build language and toolchain credits; their respective compiler/build-system licenses apply.";
 
     DialogWindow::LaunchOptions options;
     options.content.setOwned(new Tx816HelpPanel(text));

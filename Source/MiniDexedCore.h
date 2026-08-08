@@ -20,7 +20,8 @@ public:
     void loadVoice(const std::uint8_t* voiceData);
     void setVoiceElement(int offset, int value);
     void setOperatorMask(std::uint8_t mask);
-    void setMasterTune(int cents);
+    void setMasterTune(double cents);
+    void setRackDetune(double cents);
     void setMono(bool enabled);
     void setVelocityScale(bool dx7Scale);
     void setPortamento(bool enabled, bool glissando, int time);
@@ -33,6 +34,8 @@ public:
     void control(int controller, int value);
     void pitchBend(int value);
     void panic();
+    void allNotesOff();
+    void setFirstNotePriority(bool enabled);
     bool peekStatus(Status& status) const;
 
 private:

@@ -90,6 +90,7 @@ class DexedAudioProcessor  : public AudioProcessor, public AsyncUpdater, public 
     struct RealtimePayload {
         Cartridge cartridge;
         Controllers controllers;
+        Tx816Tf1Engine::FunctionBank functionBank {};
         uint8_t data[161] {};
         uint8_t voiceSysex[156] {};
         std::shared_ptr<TuningState> tuning;
@@ -106,6 +107,8 @@ class DexedAudioProcessor  : public AudioProcessor, public AsyncUpdater, public 
         std::atomic<int> program { 0 };
         std::atomic<int> engineType { DEXED_ENGINE_MARKI };
         std::atomic<bool> monoMode { false };
+        std::atomic<int> keyLow { 0 };
+        std::atomic<int> keyHigh { 127 };
         std::atomic<float> meter { 0.0f };
     };
     std::array<AudioSlotPublication, Tx816RackState::numSlots> audioPublication;
@@ -114,6 +117,7 @@ class DexedAudioProcessor  : public AudioProcessor, public AsyncUpdater, public 
         std::atomic<uint32_t> generation { 0 };
         Cartridge cartridge;
         Controllers controllers;
+        Tx816Tf1Engine::FunctionBank functionBank {};
         uint8_t data[161] {};
         int engineType = DEXED_ENGINE_MARKI;
         bool monoMode = false;
@@ -131,7 +135,7 @@ class DexedAudioProcessor  : public AudioProcessor, public AsyncUpdater, public 
     void publishAudioSlot(uint8_t slot, const Tx816Tf1Engine& engine) noexcept;
     void applyPublishedAudioState();
 
-    static const int MAX_ACTIVE_NOTES = 16;
+    static const int MAX_ACTIVE_NOTES = 128;
     ProcessorVoice voices[MAX_ACTIVE_NOTES];
     int currentNote;
 
@@ -238,6 +242,7 @@ public :
     File getTx816PresetDirectory(bool rackPreset) const;
     bool exportTx816RackPreset(const File& file);
     bool importTx816RackPreset(const File& file);
+    bool applyTx816RackPresetXml(const XmlElement& preset);
     bool exportTx816ModulePreset(int slot, const File& file);
     bool importTx816ModulePreset(int slot, const File& file);
     

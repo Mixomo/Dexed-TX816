@@ -167,7 +167,7 @@ enum ENGINES {
 class Dexed
 {
   public:
-    Dexed(uint8_t maxnotes, uint32_t rate);
+    Dexed(uint8_t maxnotes, double rate);
     ~Dexed();
 
     // Global methods
@@ -227,7 +227,11 @@ class Dexed
     void notesOff(void);
     void resetControllers(void);
     void setMasterTune(int8_t mastertune);
+    void setMasterTunePrecise(double cents);
+    void setRackDetunePrecise(double cents);
     int8_t getMasterTune(void);
+    void setFirstNotePriority(bool enabled);
+    void releaseAllNotes();
     void setPortamento(uint8_t portamento_mode, uint8_t portamento_glissando, uint8_t portamento_time);
     void setPortamentoMode(uint8_t portamento_mode);
     uint8_t getPortamentoMode(void);
@@ -377,6 +381,8 @@ class Dexed
     bool monoMode;
     bool noteRefreshMode;
     bool refreshVoice;
+    bool firstNotePriority;
+    uint32_t keyPressSequence;
     uint8_t engineType;
     VoiceStatus voiceStatus;
     Lfo lfo;

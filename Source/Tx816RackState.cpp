@@ -1,5 +1,7 @@
 #include "Tx816RackState.h"
 
+#include <cmath>
+
 namespace
 {
 int clampSlot(int slot)
@@ -84,7 +86,9 @@ void Tx816RackState::setSlotOutputLevel(int slot, float level)
 
 void Tx816RackState::setSlotTuneCents(int slot, float cents)
 {
-    slots[(size_t) clampSlot(slot)].tuneCents = juce::jlimit(-75.0f, 75.0f, cents);
+    // Modern rack detune: continuous post-Function pitch offset.
+    // It is deliberately independent from the TF1/DX7 master-tune memory.
+    slots[(size_t) clampSlot(slot)].tuneCents = juce::jlimit(-100.0f, 100.0f, cents);
 }
 
 void Tx816RackState::setGlobalOutputLevel(float level)
@@ -163,13 +167,6 @@ bool Tx816RackState::slotReceivesMessage(int slot, const juce::MidiMessage& mess
     if (message.getChannel() != (tf1.commonMode ? commonMidiChannel : tf1.midiChannel))
         return false;
 
-    if (message.isNoteOnOrOff())
-    {
-        const int note = message.getNoteNumber();
-        if (note < tf1.keyLow || note > tf1.keyHigh)
-            return false;
-    }
-
     return true;
 }
 
@@ -177,19 +174,17 @@ void Tx816RackState::routeMidiToSlot(const juce::MidiBuffer& input, int slot, ju
 {
     routed.clear();
 
-    juce::MidiMessage message;
-    int samplePosition = 0;
-    juce::MidiBuffer::Iterator iterator(input);
-
-    while (iterator.getNextEvent(message, samplePosition))
+    for (const auto metadata : input)
     {
+        const auto message = metadata.getMessage();
+        const int samplePosition = metadata.samplePosition;
         if (samplePosition >= numSamples)
             continue;
 
-        for (int slot = 0; slot < numSlots; ++slot)
+        for (int candidate = 0; candidate < numSlots; ++candidate)
         {
-            if (slotReceivesMessage(slot, message))
-                slots[(size_t) slot].midiActivity = 1.0f;
+            if (slotReceivesMessage(candidate, message))
+                slots[(size_t) candidate].midiActivity = 1.0f;
         }
 
         if (slotReceivesMessage(slot, message))
@@ -260,7 +255,7 @@ void Tx816RackState::restoreFromXml(const juce::XmlElement& xml)
         slot.program = juce::jlimit(0, 31, slotXml->getIntAttribute("program", slot.program));
         slot.keyLow = juce::jlimit(0, 127, slotXml->getIntAttribute("keyLow", slot.keyLow));
         slot.keyHigh = juce::jlimit(0, 127, slotXml->getIntAttribute("keyHigh", slot.keyHigh));
-        slot.tuneCents = (float) slotXml->getDoubleAttribute("tuneCents", slot.tuneCents);
+        setSlotTuneCents(index, (float) slotXml->getDoubleAttribute("tuneCents", slot.tuneCents));
         slot.outputLevel = (float) slotXml->getDoubleAttribute("outputLevel", slot.outputLevel);
         slot.pan = (float) slotXml->getDoubleAttribute("pan", slot.pan);
         slot.name = slotXml->getStringAttribute("name", slot.name);

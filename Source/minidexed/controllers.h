@@ -121,6 +121,7 @@ class Controllers {
     int32_t portamento_cc;
     bool portamento_gliss_cc;
     int32_t masterTune;
+    int32_t rackDetune;
 
     uint8_t opSwitch;
 

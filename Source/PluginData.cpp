@@ -27,6 +27,32 @@
 
 #include <fstream>
 
+namespace
+{
+bool engineStateContainsFunctionKeyLimits(juce::XmlElement& engineXml)
+{
+    auto* bankXml = engineXml.getChildByName("functionBank");
+    if (bankXml == nullptr)
+        return false;
+
+    const int currentProgram = juce::jlimit(0, 31, engineXml.getIntAttribute("currentProgram", 0));
+    for (auto* functionXml = bankXml->getChildByName("function"); functionXml != nullptr;
+         functionXml = functionXml->getNextElementWithTagName("function"))
+    {
+        if (functionXml->getIntAttribute("index", -1) == currentProgram)
+            return functionXml->hasAttribute("keyLow") && functionXml->hasAttribute("keyHigh");
+    }
+    return false;
+}
+
+void migrateLegacyRackKeyLimits(Tx816Tf1Engine& engine, juce::XmlElement& engineXml,
+                                const Tx816Tf1SlotState& slotState)
+{
+    if (!engineStateContainsFunctionKeyLimits(engineXml))
+        engine.setKeyLimits(slotState.keyLow, slotState.keyHigh);
+}
+}
+
 uint8_t sysexChecksum(const uint8_t *sysex, int size) {
     int sum = 0;
     int i;
@@ -401,19 +427,68 @@ File DexedAudioProcessor::getTx816PresetDirectory(bool rackPreset) const
 
 bool DexedAudioProcessor::exportTx816RackPreset(const File& file)
 {
-    MemoryBlock state;
-    getStateInformation(state);
-    return file.replaceWithData(state.getData(), state.getSize());
+    XmlElement preset("tx816RackPreset");
+    preset.setAttribute("version", 2);
+    preset.setAttribute("power", tx816Rack.power ? 1 : 0);
+    preset.setAttribute("commonMidiChannel", tx816Rack.commonMidiChannel);
+    preset.setAttribute("globalOutputLevel", tx816Rack.globalOutputLevel);
+    preset.setAttribute("transparentLimiterEnabled", tx816Rack.transparentLimiterEnabled ? 1 : 0);
+
+    for (int slot = 0; slot < Tx816RackState::numSlots; ++slot) {
+        const auto& state = tx816Rack.slots[(size_t) slot];
+        auto* tf1 = preset.createNewChildElement("tf1");
+        tf1->setAttribute("index", slot);
+        tf1->setAttribute("installed", state.installed ? 1 : 0);
+        tf1->setAttribute("enabled", state.enabled ? 1 : 0);
+        tf1->setAttribute("commonMode", state.commonMode ? 1 : 0);
+        tf1->setAttribute("memoryProtect", state.memoryProtect ? 1 : 0);
+        tf1->setAttribute("muted", state.muted ? 1 : 0);
+        tf1->setAttribute("soloed", state.soloed ? 1 : 0);
+        tf1->setAttribute("reverbEnabled", state.reverbEnabled ? 1 : 0);
+        tf1->setAttribute("midiChannel", state.midiChannel);
+        tf1->setAttribute("detuneCents", state.tuneCents);
+        tf1->setAttribute("outputLevel", state.outputLevel);
+        tf1->setAttribute("pan", state.pan);
+    }
+
+    return preset.writeTo(file);
+}
+
+bool DexedAudioProcessor::applyTx816RackPresetXml(const XmlElement& preset)
+{
+    if (!preset.hasTagName("tx816RackPreset"))
+        return false;
+
+    tx816Rack.power = preset.getBoolAttribute("power", tx816Rack.power);
+    tx816Rack.commonMidiChannel = juce::jlimit(1, 16, preset.getIntAttribute("commonMidiChannel", tx816Rack.commonMidiChannel));
+    tx816Rack.setGlobalOutputLevel((float) preset.getDoubleAttribute("globalOutputLevel", tx816Rack.globalOutputLevel));
+    tx816Rack.setTransparentLimiterEnabled(preset.getBoolAttribute("transparentLimiterEnabled", tx816Rack.transparentLimiterEnabled));
+
+    for (auto* tf1 = preset.getChildByName("tf1"); tf1 != nullptr; tf1 = tf1->getNextElementWithTagName("tf1")) {
+        const int slot = juce::jlimit(0, Tx816RackState::numSlots - 1, tf1->getIntAttribute("index"));
+        auto& state = tx816Rack.slots[(size_t) slot];
+        state.installed = tf1->getBoolAttribute("installed", state.installed);
+        state.enabled = tf1->getBoolAttribute("enabled", state.enabled);
+        state.commonMode = tf1->getBoolAttribute("commonMode", state.commonMode);
+        state.memoryProtect = tf1->getBoolAttribute("memoryProtect", state.memoryProtect);
+        state.muted = tf1->getBoolAttribute("muted", state.muted);
+        state.soloed = tf1->getBoolAttribute("soloed", state.soloed);
+        state.midiChannel = juce::jlimit(1, 16, tf1->getIntAttribute("midiChannel", state.midiChannel));
+        tx816Rack.setSlotOutputLevel(slot, (float) tf1->getDoubleAttribute("outputLevel", state.outputLevel));
+        tx816Rack.setSlotPan(slot, (float) tf1->getDoubleAttribute("pan", state.pan));
+        setTx816SlotTune(slot, (float) tf1->getDoubleAttribute("detuneCents", state.tuneCents));
+        setTx816SlotReverb(slot, tf1->getBoolAttribute("reverbEnabled", state.reverbEnabled));
+    }
+
+    forceRefreshUI = true;
+    triggerAsyncUpdate();
+    return true;
 }
 
 bool DexedAudioProcessor::importTx816RackPreset(const File& file)
 {
-    MemoryBlock state;
-    if (!file.loadFileAsData(state) || state.getSize() == 0)
-        return false;
-
-    setStateInformation(state.getData(), (int) state.getSize());
-    return true;
+    std::unique_ptr<XmlElement> preset(XmlDocument::parse(file.loadFileAsString()));
+    return preset != nullptr && applyTx816RackPresetXml(*preset);
 }
 
 bool DexedAudioProcessor::exportTx816ModulePreset(int slot, const File& file)
@@ -460,13 +535,17 @@ bool DexedAudioProcessor::importTx816ModulePreset(int slot, const File& file)
         if (realtimeReady) {
             Tx816Tf1Engine restored;
             restored.restoreStateXml(*engineXml);
+            migrateLegacyRackKeyLimits(restored, *engineXml, tx816Rack.slots[(size_t) slot]);
             if (!enqueueStateSnapshot((uint8_t) slot, restored))
                 return false;
         } else if (auto* engine = tx816Tf1Engines[(size_t) slot].get()) {
             engine->restoreStateXml(*engineXml);
+            migrateLegacyRackKeyLimits(*engine, *engineXml, tx816Rack.slots[(size_t) slot]);
         }
     }
 
+    setTx816SlotTune(slot, tx816Rack.slots[(size_t) slot].tuneCents);
+    setTx816SlotReverb(slot, tx816Rack.slots[(size_t) slot].reverbEnabled);
     tx816Rack.setSelectedSlot(slot);
     syncSelectedTf1ToProcessor();
     forceRefreshUI = true;
@@ -527,12 +606,20 @@ void DexedAudioProcessor::setStateInformation(const void* source, int sizeInByte
                 if (realtimeReady) {
                     Tx816Tf1Engine restoredState;
                     restoredState.restoreStateXml(*engineXml);
+                    migrateLegacyRackKeyLimits(restoredState, *engineXml, tx816Rack.slots[(size_t) slot]);
                     enqueueStateSnapshot((uint8_t) slot, restoredState);
                 } else {
                     tx816Tf1Engines[(size_t) slot]->restoreStateXml(*engineXml);
+                    migrateLegacyRackKeyLimits(*tx816Tf1Engines[(size_t) slot], *engineXml,
+                                               tx816Rack.slots[(size_t) slot]);
                 }
             }
         }
+    }
+
+    for (int slot = 0; slot < Tx816RackState::numSlots; ++slot) {
+        setTx816SlotTune(slot, tx816Rack.slots[(size_t) slot].tuneCents);
+        setTx816SlotReverb(slot, tx816Rack.slots[(size_t) slot].reverbEnabled);
     }
 
     File possibleCartridge = File(root->getStringAttribute("activeFileCartridge"));

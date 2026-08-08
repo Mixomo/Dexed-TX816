@@ -10,29 +10,12 @@ namespace
 class Adapter final : public MiniDexedDexed
 {
 public:
-    Adapter(std::uint8_t polyphony, std::uint32_t sampleRate)
+    Adapter(std::uint8_t polyphony, double sampleRate)
         : MiniDexedDexed(polyphony, sampleRate)
     {
     }
 
     void render(float* output) { getSamples(output, 64); }
-
-    bool hasLiveVoices()
-    {
-        for (std::uint8_t i = 0; i < getMaxNotes(); ++i)
-            if (voices[i].live)
-                return true;
-        return false;
-    }
-
-    void flushIdleRefresh()
-    {
-        if (!hasLiveVoices())
-        {
-            float scratch[64];
-            getSamples(scratch, 64);
-        }
-    }
 
     bool peek(MiniDexedVoiceStatus& status)
     {
@@ -52,11 +35,12 @@ public:
 struct MiniDexedCore::Impl
 {
     Impl(int polyphony, double sampleRate)
-        : synth(static_cast<std::uint8_t>(std::clamp(polyphony, 1, 32)),
-                static_cast<std::uint32_t>(std::max(1.0, sampleRate)))
+        : synth(static_cast<std::uint8_t>(std::clamp(polyphony, 1, 128)),
+                std::max(1.0, sampleRate))
     {
         synth.setEngineType(MKI);
         synth.setGain(1.0f);
+        synth.setFirstNotePriority(true);
         synth.activate();
     }
 
@@ -76,17 +60,16 @@ void MiniDexedCore::loadVoice(const std::uint8_t* data)
     std::uint8_t copy[156];
     std::memcpy(copy, data, sizeof(copy));
     impl->synth.loadVoiceParameters(copy);
-    impl->synth.flushIdleRefresh();
 }
 void MiniDexedCore::setVoiceElement(int offset, int value)
 {
     if (offset >= 0 && offset < 156) {
         impl->synth.setVoiceDataElement(static_cast<std::uint8_t>(offset), static_cast<std::uint8_t>(value));
-        impl->synth.flushIdleRefresh();
     }
 }
 void MiniDexedCore::setOperatorMask(std::uint8_t mask) { impl->synth.setOPAll(mask); }
-void MiniDexedCore::setMasterTune(int cents) { impl->synth.setMasterTune(static_cast<std::int8_t>(std::clamp(cents, -99, 99))); }
+void MiniDexedCore::setMasterTune(double cents) { impl->synth.setMasterTunePrecise(std::clamp(cents, -99.0, 99.0)); }
+void MiniDexedCore::setRackDetune(double cents) { impl->synth.setRackDetunePrecise(std::clamp(cents, -100.0, 100.0)); }
 void MiniDexedCore::setMono(bool enabled) { impl->synth.setMonoMode(enabled); }
 void MiniDexedCore::setVelocityScale(bool dx7Scale)
 {
@@ -129,6 +112,8 @@ void MiniDexedCore::control(int controller, int value)
 }
 void MiniDexedCore::pitchBend(int value) { impl->synth.setPitchbend(static_cast<std::uint16_t>(std::clamp(value, 0, 16383))); }
 void MiniDexedCore::panic() { impl->synth.panic(); }
+void MiniDexedCore::allNotesOff() { impl->synth.releaseAllNotes(); }
+void MiniDexedCore::setFirstNotePriority(bool enabled) { impl->synth.setFirstNotePriority(enabled); }
 bool MiniDexedCore::peekStatus(Status& status) const
 {
     MiniDexedVoiceStatus mini {};

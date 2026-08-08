@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tx816RackPreset version="2">
+  <tf1 index="0" detuneCents="0.0" pan="-0.25"/>
+  <tf1 index="1" detuneCents="-0.5" pan="-0.50"/>
+  <tf1 index="2" detuneCents="-1.0" pan="-0.75"/>
+  <tf1 index="3" detuneCents="-1.5" pan="-1.00"/>
+  <tf1 index="4" detuneCents="0.0" pan="0.25"/>
+  <tf1 index="5" detuneCents="0.5" pan="0.50"/>
+  <tf1 index="6" detuneCents="1.0" pan="0.75"/>
+  <tf1 index="7" detuneCents="1.5" pan="1.00"/>
+</tx816RackPreset>
