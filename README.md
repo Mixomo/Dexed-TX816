@@ -50,7 +50,7 @@ Verification
 ## Install 
 
 You can install it from the Releases section or from the VST3 folder in this repository. 
-Place the TX816.vst3 folder inside the VST3 directory of your preferred DAW and run a new scan. 
+Unzip `Dexed-TX816.vst3.zip` and place the Dexed-TX816.vst3 folder inside the VST3 directory of your preferred DAW and run a new scan. 
 
 ## Build on Windows
 
@@ -84,7 +84,7 @@ To compile, run the native smoke test, then generate the Release plug-in:
 The scripts configure CMake under `build-tx816/`, never install or overwrite a system VST3 directory, and place the final package at:
 
 ```text
-build-tx816/Source/TX816_artefacts/Release/VST3/TX816.vst3
+build-tx816/Source/TX816_artefacts/Release/VST3/Dexed-TX816.vst3
 ```
 
 The `.bat` launcher simply forwards its arguments to `Build-TX816.ps1`.
@@ -125,7 +125,7 @@ assets/                    UI resources and bundled DX7 programs
 libs/                      Vendored build dependencies: JUCE, VST3 SDK and tuning libraries
 Source/                    Plug-in, rack/TF1 adapter, editor and verification targets
 Source/minidexed/          Vendored Synth_Dexed sources used by every TF1
-VST3/                      Copy of the VST3 folder for installation
+VST3/                      Dexed-TX816.vst3 package and its release zip
 Build-TX816.ps1            End-to-end PowerShell build script
 Build-TX816.bat            Batch launcher for the PowerShell script
 CMakeLists.txt             CMake entry point

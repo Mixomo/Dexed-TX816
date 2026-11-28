@@ -33,7 +33,7 @@ if ($RunSmokeTest) {
 & $cmake --build $buildDirectory --config $Configuration --target TX816_VST3
 if ($LASTEXITCODE -ne 0) { throw 'TX816 VST3 build failed.' }
 
-$plugin = Join-Path $buildDirectory "Source\TX816_artefacts\$Configuration\VST3\TX816.vst3"
+$plugin = Join-Path $buildDirectory "Source\TX816_artefacts\$Configuration\VST3\Dexed-TX816.vst3"
 if (-not (Test-Path -LiteralPath $plugin)) { throw "Expected VST3 package was not produced: $plugin" }
 
 Write-Host "TX816 VST3 ready: $plugin"

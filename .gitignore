@@ -28,6 +28,7 @@ Thumbs.db
 *.suo
 *.VC.db
 *.VC.opendb
+desktop.ini
 
 # Release archives (published in GitHub Releases)
 *.zip

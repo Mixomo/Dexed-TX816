@@ -109,10 +109,11 @@ set_source_files_properties(${MINIDEXED_SOURCES} PROPERTIES
 )
 
 juce_add_plugin("${BaseTargetName}"
-        VERSION "0.1.0"
+        VERSION "2.0.0"
         ICON_BIG "../assets/ui/dexedIcon.png"
         ICON_SMALL "../assets/ui/dexedIcon.png"
         COMPANY_NAME "Mixomo"
+        COMPANY_WEBSITE "https://github.com/Mixomo/Dexed-TX816"
         COMPANY_COPYRIGHT "Copyright 2026 Mixomo"
         IS_SYNTH TRUE
         NEEDS_MIDI_INPUT TRUE
@@ -122,9 +123,10 @@ juce_add_plugin("${BaseTargetName}"
         PLUGIN_MANUFACTURER_CODE TXDS
         PLUGIN_CODE T816
         FORMATS ${DEXED_JUCE_FORMATS}
-        PRODUCT_NAME "TX816"
-        DESCRIPTION "TX816 virtual FM rack"
-        BUNDLE_ID "com.digitalsuburban.TX816"  # To avoid CMake Warning at libs/JUCE/extras/Build/CMake/JUCEUtils.cmake
+        PRODUCT_NAME "Dexed-TX816"
+        PLUGIN_NAME "Dexed-TX816"
+        DESCRIPTION "Dexed-TX816 virtual FM rack"
+        BUNDLE_ID "com.mixomo.DexedTX816"  # To avoid CMake Warning at libs/JUCE/extras/Build/CMake/JUCEUtils.cmake
         COPY_PLUGIN_AFTER_BUILD FALSE
 )
 
@@ -194,7 +196,7 @@ target_compile_definitions(TX816SmokeTest PRIVATE
     JUCE_DISPLAY_SPLASH_SCREEN=0
     JUCE_REPORT_APP_USAGE=0
     TX816_SMOKE_TEST=1
-    JucePlugin_Name="TX816"
+    JucePlugin_Name="Dexed-TX816"
 )
 
 target_include_directories(TX816SmokeTest PRIVATE
@@ -229,7 +231,7 @@ target_compile_definitions(TX816ParityRender PRIVATE
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_JACK=1 JUCE_ALSA=$<IF:$<BOOL:${DEXED_ALSA}>,1,0>
     JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_REPORT_APP_USAGE=0
-    JucePlugin_Name="TX816")
+    JucePlugin_Name="Dexed-TX816")
 target_include_directories(TX816ParityRender PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}/TX816ParityRender_artefacts/JuceLibraryCode"
     "${CMAKE_CURRENT_BINARY_DIR}/TX816_artefacts/Source")

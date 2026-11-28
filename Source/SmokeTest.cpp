@@ -62,8 +62,8 @@ int main()
     if (processor == nullptr || tx816 == nullptr)
         return fail("createPluginFilter returned null") ? 0 : 1;
 
-    if (processor->getName() != "TX816")
-        return fail("plugin name is not TX816") ? 0 : 1;
+    if (processor->getName() != "Dexed-TX816")
+        return fail("plugin name is not Dexed-TX816") ? 0 : 1;
 
     if (processor->producesMidi())
         return fail("TX816 must not advertise MIDI output") ? 0 : 1;
