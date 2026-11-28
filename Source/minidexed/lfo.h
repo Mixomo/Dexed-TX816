@@ -28,6 +28,10 @@ class Lfo {
     int32_t getdelay();
 
     void keydown();
+
+    // Each TF1 runs its own free-running LFO; the rack never phase-locks them.
+    void setPhase(uint32_t phase) { phase_ = phase; }
+    void setRandState(uint8_t state) { randstate_ = state; }
   private:
     static uint32_t unit_;
 

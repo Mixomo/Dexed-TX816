@@ -231,6 +231,19 @@ class Dexed
     void setRackDetunePrecise(double cents);
     int8_t getMasterTune(void);
     void setFirstNotePriority(bool enabled);
+    // TX816/TF1 hardware model: COM carrier compensation, free-running OPS
+    // phase accumulators, per-voice 12-bit floating DAC word, ZOH + 16 kHz
+    // reconstruction filter, 8-bit pitch bend, and per-module timing/LFO state.
+    void setHardwareModel(bool enabled);
+    bool getHardwareModel(void) const { return hwModel; }
+    void setHardwareModuleSeed(uint32_t seed);
+    // TF1 output-stage options (hardware model only).
+    // dacMode 0: original BA9221 12-bit DAC + 2-bit scaler; 1: ideal 15-bit.
+    void setHardwareDacMode(int mode);
+    // 0..2: scaling of the per-module scaler (R-2R / TC4066) gain errors.
+    void setHardwareCompanderError(float amount);
+    // true: voices reach the S/H at their own 1/16-sample time slot (TDM).
+    void setHardwareTdmMix(bool enabled);
     void releaseAllNotes();
     void setPortamento(uint8_t portamento_mode, uint8_t portamento_glissando, uint8_t portamento_time);
     void setPortamentoMode(uint8_t portamento_mode);
@@ -383,6 +396,27 @@ class Dexed
     bool refreshVoice;
     bool firstNotePriority;
     uint32_t keyPressSequence;
+    bool hwModel = false;
+    uint32_t hwRng = 0x1234567u;
+    int32_t hwJitterMaxQ16 = 0;
+    struct HwBiquad { float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0; };
+    HwBiquad hwLpf[2];
+    bool hwFilterActive = false;
+    int hwDacMode = 0;
+    float hwCompanderAmount = 1.0f;
+    float hwScalerDeviation[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float hwScalerGain[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    bool hwTdm = true;
+    static constexpr int hwTdmVoices = 16;
+    float hwTdmCoeff[hwTdmVoices] = {};
+    float hwTdmX1[hwTdmVoices] = {};
+    float hwTdmY1[hwTdmVoices] = {};
+    void updateScalerGains();
+    void prepareTdm();
+    float hardwareDac(int32_t sample15) const;
+    uint32_t nextHwRandom();
+    int32_t nextKeyOnJitterQ16();
+    void prepareHardwareOutputFilter();
     uint8_t engineType;
     VoiceStatus voiceStatus;
     Lfo lfo;

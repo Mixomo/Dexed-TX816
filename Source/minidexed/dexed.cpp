@@ -62,6 +62,7 @@ Dexed::Dexed(uint8_t maxnotes, double rate)
 
   currentNote = 0;
   firstNotePriority = true;
+  prepareHardwareOutputFilter();
   keyPressSequence = 0;
   resetControllers();
   controllers.masterTune = 0;
@@ -214,12 +215,71 @@ void Dexed::getSamples(float* buffer, uint16_t n_samples)
       {
         voices[note].dx7_note->compute(audiobuf.get(), lfovalue, lfodelay, &controllers);
 
-        for (uint8_t j = 0; j < _N_; ++j)
+        if (hwModel)
         {
-          buffer[i + j] += signed_saturate_rshift(audiobuf.get()[j] >> 4, 24, 9) / 32768.0;
-          audiobuf.get()[j] = 0;
+          // Each voice leaves the OPS as its own time-multiplexed DAC word and
+          // is summed only in the analog sample-and-hold stage.
+          for (uint8_t j = 0; j < _N_; ++j)
+          {
+            int32_t word = audiobuf.get()[j] >> 13;
+            word = word > 16383 ? 16383 : (word < -16384 ? -16384 : word);
+            // The DAC sum is brought up by the analog output stage. COM keeps
+            // multi-carrier algorithms from overflowing the OPS, so the TF1's
+            // output gain is set for that headroom: +6.02 dB (one COM doubling)
+            // puts two-carrier voices exactly at the Dexed/MiniDexed level and
+            // keeps the hardware's algorithm-to-algorithm balance.
+            float analog = hardwareDac(word) * (2.0f / 32768.0f);
+            if (hwTdm && note < hwTdmVoices)
+            {
+              // The voice's DAC value is latched in its own time slot of the
+              // 786 kHz multiplex: a fixed fraction-of-a-sample delay per voice
+              // (first-order Thiran all-pass, flat magnitude).
+              const float a = hwTdmCoeff[note];
+              const float y = a * analog + hwTdmX1[note] - a * hwTdmY1[note];
+              hwTdmX1[note] = analog;
+              hwTdmY1[note] = y;
+              analog = y;
+            }
+            buffer[i + j] += analog;
+            audiobuf.get()[j] = 0;
+          }
+        }
+        else
+        {
+          for (uint8_t j = 0; j < _N_; ++j)
+          {
+            buffer[i + j] += signed_saturate_rshift(audiobuf.get()[j] >> 4, 24, 9) / 32768.0;
+            audiobuf.get()[j] = 0;
+          }
         }
       }
+      else if (hwModel)
+      {
+        if (note < hwTdmVoices)
+          hwTdmX1[note] = hwTdmY1[note] = 0.0f;
+        // OPS phase accumulators never stop: an idle voice keeps turning at
+        // the last frequency the EGS sent, which matters with OSC SYNC off.
+        voices[note].dx7_note->advanceIdle();
+      }
+    }
+  }
+
+  if (hwModel && hwFilterActive)
+  {
+    for (uint16_t i = 0; i < n_samples; ++i)
+    {
+      // Each voice is held for only 2 of the 16 multiplex slots (two
+      // alternating S/H capacitors), so the hold has negligible sinc droop in
+      // the audio band; only the 16 kHz Sallen-Key filter shapes the top end.
+      float y = buffer[i];
+      for (auto& f : hwLpf)
+      {
+        const float out = f.b0 * y + f.z1;
+        f.z1 = f.b1 * y - f.a1 * out + f.z2;
+        f.z2 = f.b2 * y - f.a2 * out;
+        y = out;
+      }
+      buffer[i] = y;
     }
   }
 
@@ -274,6 +334,12 @@ void Dexed::keydown(uint8_t pitch, uint8_t velo) {
         voices[i].held = hold;
         voices[i].live = true;
         voices[i].dx7_note->init(data, pitch, velo, pitch, porta, &controllers);
+        if (hwModel)
+        {
+          if (data[136])
+            voices[i].dx7_note->oscSync();
+          voices[i].dx7_note->setKeyOnJitter(nextKeyOnJitterQ16(), data[136] != 0);
+        }
         voices[i].key_pressed_timer = ++keyPressSequence;
         return;
       }
@@ -314,8 +380,10 @@ void Dexed::keydown(uint8_t pitch, uint8_t velo) {
       keydown_counter--;
     }
 
-    if (!voices[note].keydown && !voices[note].sustained
-        && !voices[note].sostenuted && !voices[note].held)
+    // Synth_Dexed/MiniDexed upstream rule: a voice is reusable as soon as its
+    // key is up (a pedal-sustained voice may be re-assigned), unless sostenuto
+    // holds it. Only physically held keys block allocation (first-note priority).
+    if (!voices[note].keydown && !voices[note].sostenuted)
     {
       if ( hold )
       {
@@ -353,6 +421,8 @@ void Dexed::keydown(uint8_t pitch, uint8_t velo) {
       voices[note].dx7_note->init(data, pitch, velo, srcnote, porta, &controllers);
       if ( data[136] )
         voices[note].dx7_note->oscSync();
+      if (hwModel)
+        voices[note].dx7_note->setKeyOnJitter(nextKeyOnJitterQ16(), data[136] != 0);
       voices[note].key_pressed_timer = ++keyPressSequence;
       keydown_counter++;
       break;
@@ -1084,6 +1154,152 @@ void Dexed::setFirstNotePriority(bool enabled)
   firstNotePriority = enabled;
 }
 
+void Dexed::setHardwareModel(bool enabled)
+{
+  hwModel = enabled;
+  controllers.hardwareModel = enabled;
+  for (auto& f : hwLpf)
+    f.z1 = f.z2 = 0.0f;
+  for (int v = 0; v < hwTdmVoices; ++v)
+    hwTdmX1[v] = hwTdmY1[v] = 0.0f;
+}
+
+void Dexed::setHardwareDacMode(int mode)
+{
+  hwDacMode = mode == 1 ? 1 : 0;
+}
+
+void Dexed::setHardwareCompanderError(float amount)
+{
+  hwCompanderAmount = amount < 0.0f ? 0.0f : (amount > 2.0f ? 2.0f : amount);
+  updateScalerGains();
+}
+
+void Dexed::setHardwareTdmMix(bool enabled)
+{
+  hwTdm = enabled;
+  for (int v = 0; v < hwTdmVoices; ++v)
+    hwTdmX1[v] = hwTdmY1[v] = 0.0f;
+}
+
+void Dexed::updateScalerGains()
+{
+  for (int s = 0; s < 4; ++s)
+    hwScalerGain[s] = 1.0f + hwCompanderAmount * hwScalerDeviation[s];
+}
+
+void Dexed::prepareTdm()
+{
+  // Voice output order of the OPS multiplex (Ken Shirriff, DX7 output
+  // circuitry): 1,13,5,11,3,15,7,10,2,14,6,12,4,16,8,9. A voice in position
+  // p is latched p/16 of a sample later; one extra sample keeps the Thiran
+  // all-pass in its accurate 1..2 sample range.
+  static const int order[hwTdmVoices] = { 1, 13, 5, 11, 3, 15, 7, 10, 2, 14, 6, 12, 4, 16, 8, 9 };
+  for (int p = 0; p < hwTdmVoices; ++p)
+  {
+    const int voice = order[p] - 1;
+    const double d = 1.0 + p / 16.0;
+    hwTdmCoeff[voice] = static_cast<float>((1.0 - d) / (1.0 + d));
+  }
+}
+
+void Dexed::setHardwareModuleSeed(uint32_t seed)
+{
+  hwRng = seed * 2654435761u + 0x6d2b79f5u;
+  if (hwRng == 0)
+    hwRng = 0x1234567u;
+  // Every TF1 has its own LFO generator started at its own moment, so LFO
+  // phase and the S&H random sequence differ from module to module.
+  lfo.setPhase(nextHwRandom());
+  lfo.setRandState(static_cast<uint8_t>(nextHwRandom() >> 24));
+  // Analog scaler of this module: the /2, /4, /8 taps are set by resistor
+  // ratios (1 % parts), so each exponent range has its own small gain error.
+  // Signals crossing a range boundary then see a tiny step - the DX7
+  // "compander fizz". Range 0 (no attenuation) is the reference.
+  hwScalerDeviation[0] = 0.0f;
+  for (int s = 1; s < 4; ++s)
+    hwScalerDeviation[s] = (static_cast<float>(nextHwRandom() >> 8) / 8388608.0f - 1.0f) * 0.006f * static_cast<float>(s);
+  updateScalerGains();
+  // The 96 OPS phase accumulators of each module have been running since its
+  // own power-on, so with OSC KEY SYNC off a stacked module starts every note
+  // at its own (static) oscillator phase. This is a fixed phase relation, not
+  // a time delay, so it never combs or sweeps.
+  for (uint8_t i = 0; i < max_notes; i++)
+    for (int op = 0; op < 6; op++)
+      voices[i].dx7_note->setOperatorPhase(op, static_cast<int32_t>(nextHwRandom()));
+}
+
+uint32_t Dexed::nextHwRandom()
+{
+  // xorshift32: deterministic per module so renders remain repeatable.
+  uint32_t x = hwRng;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  hwRng = x;
+  return x;
+}
+
+int32_t Dexed::nextKeyOnJitterQ16()
+{
+  if (hwJitterMaxQ16 <= 0)
+    return 0;
+  return static_cast<int32_t>((static_cast<uint64_t>(nextHwRandom()) * static_cast<uint64_t>(hwJitterMaxQ16)) >> 32);
+}
+
+void Dexed::prepareHardwareOutputFilter()
+{
+  // A per-module key-on time offset behaves like a short delay between stacked
+  // modules, i.e. a comb filter ("phasey"/flanged stacks). Modules therefore
+  // start notes sample-aligned; decorrelation is done by the static analog
+  // output stage in Tx816Tf1Engine instead, which keeps transients and bass
+  // coherent and never sweeps.
+  constexpr double keyOnSpreadSeconds = 0.0;
+  hwJitterMaxQ16 = static_cast<int32_t>(keyOnSpreadSeconds * samplerate * 65536.0);
+
+  prepareTdm();
+
+  // DX7/TF1 reconstruction: Sallen-Key low-pass around 16 kHz, modelled as a
+  // 4th-order Butterworth.
+  const double fs = samplerate;
+  const double fc = 16000.0;
+  hwFilterActive = fs > 2.2 * fc;
+  if (!hwFilterActive)
+    return;
+
+  const double pi = 3.14159265358979323846;
+
+  const double k = std::tan(pi * fc / fs);
+  const double qs[2] = { 0.54119610, 1.30656296 };
+  for (int s = 0; s < 2; ++s)
+  {
+    const double q = qs[s];
+    const double norm = 1.0 / (1.0 + k / q + k * k);
+    auto& f = hwLpf[s];
+    f.b0 = static_cast<float>(k * k * norm);
+    f.b1 = static_cast<float>(2.0 * k * k * norm);
+    f.b2 = f.b0;
+    f.a1 = static_cast<float>(2.0 * (k * k - 1.0) * norm);
+    f.a2 = static_cast<float>((1.0 - k / q + k * k) * norm);
+    f.z1 = f.z2 = 0.0f;
+  }
+}
+
+float Dexed::hardwareDac(int32_t word) const
+{
+  if (hwDacMode == 1)
+    return static_cast<float>(word); // ideal 15-bit converter (later FM keyboards)
+
+  // YM21280 output: the 15-bit voice word is shifted left 0..3 places by its
+  // leading-zero count (scale factor SF to the analog 1/2/4/8 attenuator), then
+  // the 12-bit BA9221 word keeps the top bits. Net effect: truncation step of
+  // 1, 2, 4 or 8 LSBs depending on the voice magnitude.
+  const int32_t magnitude = word >= 0 ? word : ~word;
+  const int range = magnitude < 1024 ? 3 : (magnitude < 2048 ? 2 : (magnitude < 4096 ? 1 : 0));
+  const int32_t step = 8 >> range;
+  return static_cast<float>(word & ~(step - 1)) * hwScalerGain[range];
+}
+
 void Dexed::releaseAllNotes()
 {
   for (uint8_t i = 0; i < max_notes; ++i)
@@ -1174,7 +1390,8 @@ void Dexed::setPitchbend(int16_t value)
 
 void Dexed::setPitchbend(uint16_t value)
 {
-  controllers.values_[kControllerPitch] = (value & 0x3fff);
+  // TF1 MIDI reception: pitch bend is handled with 8-bit resolution.
+  controllers.values_[kControllerPitch] = hwModel ? (value & 0x3fc0) : (value & 0x3fff);
 }
 
 int16_t Dexed::getPitchbend(void)

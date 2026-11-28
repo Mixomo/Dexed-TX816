@@ -205,6 +205,10 @@ std::unique_ptr<juce::XmlElement> Tx816RackState::createXml() const
     xml->setAttribute("selectedSlot", selectedSlot);
     xml->setAttribute("globalOutputLevel", globalOutputLevel);
     xml->setAttribute("transparentLimiterEnabled", transparentLimiterEnabled ? 1 : 0);
+    xml->setAttribute("hwDacMode", hardwareOptions.dacMode);
+    xml->setAttribute("hwCompanderError", hardwareOptions.companderError);
+    xml->setAttribute("hwTdmMix", hardwareOptions.tdmMix ? 1 : 0);
+    xml->setAttribute("hwNoiseFloorDb", hardwareOptions.noiseFloorDb);
 
     for (int i = 0; i < numSlots; ++i)
     {
@@ -238,6 +242,10 @@ void Tx816RackState::restoreFromXml(const juce::XmlElement& xml)
     selectedSlot = clampSlot(xml.getIntAttribute("selectedSlot", selectedSlot));
     globalOutputLevel = (float) xml.getDoubleAttribute("globalOutputLevel", globalOutputLevel);
     transparentLimiterEnabled = xml.getBoolAttribute("transparentLimiterEnabled", transparentLimiterEnabled);
+    hardwareOptions.dacMode = juce::jlimit(0, 1, xml.getIntAttribute("hwDacMode", hardwareOptions.dacMode));
+    hardwareOptions.companderError = (float) juce::jlimit(0.0, 2.0, xml.getDoubleAttribute("hwCompanderError", hardwareOptions.companderError));
+    hardwareOptions.tdmMix = xml.getBoolAttribute("hwTdmMix", hardwareOptions.tdmMix);
+    hardwareOptions.noiseFloorDb = (float) juce::jlimit(-120.0, -60.0, xml.getDoubleAttribute("hwNoiseFloorDb", hardwareOptions.noiseFloorDb));
 
     for (auto* slotXml = xml.getChildByName("tf1"); slotXml != nullptr; slotXml = slotXml->getNextElementWithTagName("tf1"))
     {

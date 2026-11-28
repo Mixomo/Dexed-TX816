@@ -35,6 +35,22 @@ struct Tx816Tf1SlotState
     juce::String name = "NO VOICE";
 };
 
+// TF1 output-stage emulation options, shared by all eight modules.
+struct Tx816HardwareOptions
+{
+    int dacMode = 0;               // 0 = original 12-bit DAC + 2-bit scaler, 1 = ideal 15-bit
+    float companderError = 1.0f;   // 0 = perfect scaler, 1 = 1 % resistor tolerances, 2 = worn unit
+    bool tdmMix = true;            // time-division multiplexed voice mixing
+    float noiseFloorDb = -90.0f;   // analog output noise, dBFS RMS per module; <= -120 = off
+
+    bool operator==(const Tx816HardwareOptions& o) const
+    {
+        return dacMode == o.dacMode && companderError == o.companderError
+            && tdmMix == o.tdmMix && noiseFloorDb == o.noiseFloorDb;
+    }
+    bool operator!=(const Tx816HardwareOptions& o) const { return ! (*this == o); }
+};
+
 struct Tx816RackState
 {
     static constexpr int numSlots = 8;
@@ -45,6 +61,7 @@ struct Tx816RackState
     float globalOutputLevel = 1.0f;
     float rackMeter = 0.0f;
     bool transparentLimiterEnabled = false;
+    Tx816HardwareOptions hardwareOptions;
     std::array<Tx816Tf1SlotState, numSlots> slots;
 
     Tx816RackState();

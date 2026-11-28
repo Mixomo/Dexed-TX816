@@ -184,6 +184,8 @@ void DexedAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) 
     }
 
     tx816SlotBuffer.setSize(1, samplesPerBlock, false, false, true);
+    limiterGain = 1.0f;
+    limiterReleaseCoeff = (float) std::exp(-1.0 / (0.080 * juce::jmax(1.0, sampleRate)));
     if (tx816Tf1Engines[0] != nullptr)
         setLatencySamples(tx816Tf1Engines[0]->getHostLatencySamples());
     performanceMidi.ensureSize(8192);
@@ -266,6 +268,7 @@ void DexedAudioProcessor::processBlock(AudioSampleBuffer& buffer, MidiBuffer& mi
             continue;
 
         engine->setNormalizeDxVelocity(normalizeDxVelocity);
+        engine->setHardwareOptions(tx816Rack.hardwareOptions);
 
         const bool shouldRun = slotState.enabled && slotState.installed && tx816Rack.power;
         const bool shouldMix = shouldRun && !slotState.muted && (!hasSolo || slotState.soloed);
@@ -326,13 +329,34 @@ void DexedAudioProcessor::processBlock(AudioSampleBuffer& buffer, MidiBuffer& mi
     if (globalGain != 1.0f)
         buffer.applyGain(0, numSamples, globalGain);
 
+    // RACK LIMITER: a sample-accurate, stereo-linked peak limiter with a 0.98
+    // ceiling. The gain drops instantly to whatever keeps the current sample at
+    // the ceiling and recovers with an ~80 ms exponential release, so below the
+    // ceiling it is bit-transparent and above it there is no block pumping.
     float outputPeak = 0.0f;
-    for (int channel = 0; channel < juce::jmin(2, numChannels); ++channel)
-        for (int sample = 0; sample < numSamples; ++sample)
-            outputPeak = juce::jmax(outputPeak, std::abs(buffer.getSample(channel, sample)));
-    if (tx816Rack.transparentLimiterEnabled && outputPeak > 0.98f) {
-        buffer.applyGain(0, numSamples, 0.98f / outputPeak);
-        outputPeak = 0.98f;
+    const int limitedChannels = juce::jmin(2, numChannels);
+    if (tx816Rack.transparentLimiterEnabled) {
+        constexpr float ceiling = 0.98f;
+        float* channelData[2] = { buffer.getWritePointer(0), limitedChannels > 1 ? buffer.getWritePointer(1) : nullptr };
+        for (int sample = 0; sample < numSamples; ++sample) {
+            float samplePeak = std::abs(channelData[0][sample]);
+            if (channelData[1] != nullptr)
+                samplePeak = juce::jmax(samplePeak, std::abs(channelData[1][sample]));
+            limiterGain = 1.0f - (1.0f - limiterGain) * limiterReleaseCoeff;
+            if (samplePeak * limiterGain > ceiling)
+                limiterGain = ceiling / samplePeak;
+            if (limiterGain < 1.0f) {
+                channelData[0][sample] *= limiterGain;
+                if (channelData[1] != nullptr)
+                    channelData[1][sample] *= limiterGain;
+            }
+            outputPeak = juce::jmax(outputPeak, samplePeak * limiterGain);
+        }
+    } else {
+        limiterGain = 1.0f;
+        for (int channel = 0; channel < limitedChannels; ++channel)
+            for (int sample = 0; sample < numSamples; ++sample)
+                outputPeak = juce::jmax(outputPeak, std::abs(buffer.getSample(channel, sample)));
     }
     tx816Rack.rackMeter = juce::jmax(tx816Rack.rackMeter, outputPeak);
 
@@ -430,6 +454,7 @@ void DexedAudioProcessor::applyRealtimeCommand(const RealtimeCommand& command) n
         case RealtimeCommandType::SetTune: engine.setRackDetuneCents(command.floatValue); break;
         case RealtimeCommandType::SetEngine: engine.setEngineType(command.intValue); break;
         case RealtimeCommandType::SetReverb: engine.setReverbEnabled(command.floatValue != 0.0f); break;
+        case RealtimeCommandType::SetHardwareModel: engine.setHardwareModel(command.intValue != 0); break;
         case RealtimeCommandType::SetTuning:
             if (command.payloadIndex < realtimePayloads.size()) {
                 auto& payload = realtimePayloads[command.payloadIndex];
@@ -621,8 +646,12 @@ void DexedAudioProcessor::syncSelectedTf1ToProcessor() {
 }
 
 void DexedAudioProcessor::syncProcessorToSelectedTf1() {
-    if (realtimeReady)
+    if (realtimeReady) {
+        // The editor copy changed (e.g. operator/envelope paste): send the
+        // voice to the selected TF1 through the realtime queue.
+        loadVoiceIntoSelectedTf1(data);
         return;
+    }
 
     auto* engine = tx816Tf1Engines[(size_t) tx816Rack.selectedSlot].get();
 
@@ -954,9 +983,14 @@ int DexedAudioProcessor::tuningTranspositionShift()
 }
 
 void DexedAudioProcessor::panic() {
-    for (auto& engine : tx816Tf1Engines) {
-        if (engine != nullptr)
-            engine->panic();
+    // Never touch the TF1 engines from the message thread while audio runs.
+    for (size_t slot = 0; slot < tx816Tf1Engines.size(); ++slot) {
+        if (tx816Tf1Engines[slot] == nullptr)
+            continue;
+        if (realtimeReady)
+            enqueueRealtimeCommand({ RealtimeCommandType::Panic, (uint8_t) slot, 0, 0.0f });
+        else
+            tx816Tf1Engines[slot]->panic();
     }
 
     for(int i=0;i<MAX_ACTIVE_NOTES;i++) {
@@ -1002,8 +1036,7 @@ void DexedAudioProcessor::handleIncomingMidiMessage(MidiInput* source, const Mid
                     TRACE("wrong single voice datasize %d", sz);
                     return;
                 }
-                if ( realtimeReady ? !enqueueVoiceCommand((uint8_t) tx816Rack.selectedSlot, buf + 6)
-                                    : updateProgramFromSysex(buf + 6) )
+                if ( updateProgramFromSysex(buf + 6) )
                     TRACE("bad checksum when updating program from sysex message");
                 if (!fromExternalMidi)
                     tx816Rack.noteParameterChange(tx816Rack.selectedSlot);
@@ -1143,15 +1176,23 @@ void DexedAudioProcessor::handleTx816SlotAction(int slot, int action) {
 }
 
 void DexedAudioProcessor::setTx816SlotProgram(int slot, int program) {
-    tx816Rack.setSelectedSlot(slot);
-    auto* engine = tx816Tf1Engines[(size_t) tx816Rack.selectedSlot].get();
+    slot = juce::jlimit(0, Tx816RackState::numSlots - 1, slot);
+    program = juce::jlimit(0, 31, program);
+    if (slot != tx816Rack.selectedSlot)
+        setTx816SelectedSlot(slot);
+    auto* engine = tx816Tf1Engines[(size_t) slot].get();
 
     if (engine != nullptr) {
-        enqueueRealtimeCommand({ RealtimeCommandType::SetProgram,
-                                 (uint8_t) tx816Rack.selectedSlot,
-                                 (int16_t) juce::jlimit(0, 31, program),
-                                 0.0f });
-        tx816Rack.setSlotProgram(slot, juce::jlimit(0, 31, program), getProgramName(program));
+        if (realtimeReady)
+            enqueueRealtimeCommand({ RealtimeCommandType::SetProgram, (uint8_t) slot, (int16_t) program, 0.0f });
+        else
+            engine->setCurrentProgram(program);
+
+        // Editor copy of the selected TF1 follows the new program at once.
+        currentProgram = program;
+        currentCart.unpackProgram(data, program);
+        unpackOpSwitch(0x3f);
+        tx816Rack.setSlotProgram(slot, program, getProgramName(program));
     }
 
     forceRefreshUI = true;
@@ -1185,6 +1226,7 @@ void DexedAudioProcessor::loadTx816SlotCartridge(int slot, File file) {
 
 void DexedAudioProcessor::setTx816SlotPan(int slot, float pan) {
     tx816Rack.setSlotPan(slot, pan);
+    tx816MasterPresetEdited = true;
     forceRefreshUI = true;
 }
 
@@ -1195,6 +1237,7 @@ void DexedAudioProcessor::setTx816SlotVolume(int slot, float volume) {
 
 void DexedAudioProcessor::setTx816SlotTune(int slot, float cents) {
     slot = juce::jlimit(0, Tx816RackState::numSlots - 1, slot);
+    tx816MasterPresetEdited = true;
     tx816Rack.setSlotTuneCents(slot, cents);
     const float preciseCents = tx816Rack.slots[(size_t) slot].tuneCents;
     if (realtimeReady)
@@ -1285,31 +1328,137 @@ void DexedAudioProcessor::loadTx816GlobalStack(int program) {
     triggerAsyncUpdate();
 }
 
+namespace {
+// Built-in master (rack) presets. They are mixer-only: they never load or copy
+// voices, cartridges, banks or TF1 Function Memories. NaN = keep the value.
+// hw: -1 keep the output stage, 0 original TF1, 1 clean converter, 2 worn unit.
+// reverb: -1 keep, 0 all off, 1 all on.
+struct BuiltinRackPreset
+{
+    const char* category;
+    const char* name;
+    float pan[Tx816RackState::numSlots];
+    float detune[Tx816RackState::numSlots];
+    int hw;
+    int reverb;
+};
+
+constexpr float kStep = 1.2f; // TF1 TUNE MASTER PITCH step, cents
+
+// Design rules (see smoke tests): detunes are small and centred on 0 so the
+// stack never drifts sharp or flat as a whole; each side of the stereo field
+// holds both sharp and flat modules so neither speaker is out of tune; no two
+// modules are more than 15 cents apart (beyond that a stack turns into a
+// honky-tonk piano); Accurate presets use the TF1's own 1.2-cent TUNE MASTER
+// PITCH steps, Creative presets use uneven continuous values so the beating
+// never realigns into a periodic "whoosh".
+const BuiltinRackPreset builtinRackPresets[] = {
+    // 0 - kept at index 0 for saved sessions/tests
+    { "Raw", "TX816 RAW (all centre, no detune)",
+      { 0, 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0, 0 }, -1, -1 },
+    // 1 - bundled wide_sound.tx816rack (pans only, no detune)
+    { "Neutral", "Wide Sound (pan only)", {}, {}, -1, -1 },
+    // 2 - eight XLR outs fanned across a desk, +-3 tune steps, symmetric
+    { "Accurate", "Studio Stack (8 outs, +-3 steps)",
+      { -1.0f, -0.714f, -0.429f, -0.143f, 0.143f, 0.429f, 0.714f, 1.0f },
+      { 0, 2 * kStep, -1 * kStep, 3 * kStep, -2 * kStep, 1 * kStep, -3 * kStep, 0 }, 0, -1 },
+    // 3 - two-bus desk split
+    { "Neutral", "Stereo Pairs (odd L / even R)",
+      { -1, 1, -1, 1, -1, 1, -1, 1 }, { 0, 0, 0, 0, 0, 0, 0, 0 }, -1, -1 },
+    // 4 - eight desk channels fanned out
+    { "Neutral", "Console Spread (8 outs)",
+      { -1.0f, -0.714f, -0.429f, -0.143f, 0.143f, 0.429f, 0.714f, 1.0f }, { 0, 0, 0, 0, 0, 0, 0, 0 }, -1, -1 },
+    // 5
+    { "Raw", "Clean Converter (ideal DAC, no noise)",
+      { 0, 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0, 0 }, 1, 0 },
+    // 6 - all eight outs summed to the centre of a mono desk
+    { "Accurate", "Mono Desk Stack (+-2 steps)",
+      { 0, 0, 0, 0, 0, 0, 0, 0 },
+      { 0, 1 * kStep, -1 * kStep, 2 * kStep, -2 * kStep, 1 * kStep, -1 * kStep, 0 }, 0, -1 },
+    // 7 - mirrored pairs: every left module has an opposite-tuned right partner
+    { "Accurate", "Mirror Pairs (+-3 steps)",
+      { -1.0f, 1.0f, -0.66f, 0.66f, -0.33f, 0.33f, -0.1f, 0.1f },
+      { -1 * kStep, 1 * kStep, 2 * kStep, -2 * kStep, -3 * kStep, 3 * kStep, 1 * kStep, -1 * kStep }, 0, -1 },
+    // 8 - modules 1-4 on the left bus, 5-8 on the right, interleaved tuning
+    { "Accurate", "Two-Bus Thick (4 L + 4 R)",
+      { -1, -1, -1, -1, 1, 1, 1, 1 },
+      { -3 * kStep, -1 * kStep, 1 * kStep, 3 * kStep, -2 * kStep, 0, 2 * kStep, 1 * kStep }, 0, -1 },
+    // 9
+    { "Neutral", "Tight Centre (narrow, solid)",
+      { -0.3f, -0.2f, -0.1f, -0.04f, 0.04f, 0.1f, 0.2f, 0.3f }, { 0, 0, 0, 0, 0, 0, 0, 0 }, -1, -1 },
+    // 10
+    { "Creative", "Ultra Wide Mirror",
+      { -1, 1, -1, 1, -1, 1, -1, 1 },
+      { -1.3f, 1.7f, 2.9f, -3.4f, -4.6f, 4.1f, 6.2f, -5.8f }, 0, -1 },
+    // 11
+    { "Creative", "Ensemble Wobble",
+      { -1.0f, -0.714f, -0.429f, -0.143f, 0.143f, 0.429f, 0.714f, 1.0f },
+      { -6.7f, 5.1f, -2.3f, 1.4f, -1.1f, 2.8f, -5.6f, 6.4f }, 0, -1 },
+    // 12
+    { "Creative", "Hall Stack (reverb on)",
+      { -1.0f, -0.714f, -0.429f, -0.143f, 0.143f, 0.429f, 0.714f, 1.0f },
+      { -2.1f, 1.3f, -0.7f, 2.6f, -2.4f, 0.8f, -1.5f, 1.9f }, 0, 1 },
+    // 13
+    { "Creative", "Worn Vintage Unit",
+      { -1, 1, -1, 1, -1, 1, -1, 1 },
+      { 0, 2 * kStep, -1 * kStep, 3 * kStep, -2 * kStep, 1 * kStep, -3 * kStep, 0 }, 2, -1 },
+    // 14
+    { "Creative", "Ethereal Wall (reverb on)",
+      { -1.0f, -0.714f, -0.429f, -0.143f, 0.143f, 0.429f, 0.714f, 1.0f },
+      { -4.3f, 3.1f, -1.7f, 0.9f, -0.6f, 2.3f, -3.4f, 3.9f }, 0, 1 },
+};
+constexpr int numBuiltinRackPresets = (int) (sizeof(builtinRackPresets) / sizeof(builtinRackPresets[0]));
+}
+
+int DexedAudioProcessor::getNumTx816BuiltinRackPresets() { return numBuiltinRackPresets; }
+
+String DexedAudioProcessor::getTx816BuiltinRackPresetName(int index)
+{
+    return builtinRackPresets[juce::jlimit(0, numBuiltinRackPresets - 1, index)].name;
+}
+
+String DexedAudioProcessor::getTx816BuiltinRackPresetCategory(int index)
+{
+    return builtinRackPresets[juce::jlimit(0, numBuiltinRackPresets - 1, index)].category;
+}
+
 void DexedAudioProcessor::loadTx816BuiltinRackPreset(int presetIndex, int program) {
     juce::ignoreUnused(program);
-    // Built-ins are mixer-only and never load/copy voices, cartridges, banks or
-    // TF1 Function Memories. Wide Sound is an actual bundled .tx816rack resource,
-    // generated by JUCE BinaryData and applied through the same parser used for
-    // a user-imported rack preset. Missing attributes deliberately preserve the
-    // current rack state; only Pan and modern post-master-tune Detune change.
-    static constexpr float rawDetunes[Tx816RackState::numSlots] = {};
-    static constexpr float centredPans[Tx816RackState::numSlots] = {};
+    presetIndex = juce::jlimit(0, numBuiltinRackPresets - 1, presetIndex);
 
-    presetIndex = juce::jlimit(0, 1, presetIndex);
     if (presetIndex == 1) {
+        // Wide Sound is a real bundled .tx816rack resource applied through the
+        // same parser used for user-imported rack presets.
         const String embeddedWideSound = String::fromUTF8(
             reinterpret_cast<const char*>(BinaryData::wide_sound_tx816rack),
             BinaryData::wide_sound_tx816rackSize);
         if (auto preset = XmlDocument::parse(embeddedWideSound))
             applyTx816RackPresetXml(*preset);
+        tx816MasterPresetName = builtinRackPresets[1].name;
+        tx816MasterPresetEdited = false;
         return;
     }
 
+    const auto& preset = builtinRackPresets[presetIndex];
+    tx816MasterPresetName = preset.name;
     for (int slot = 0; slot < Tx816RackState::numSlots; ++slot) {
-        tx816Rack.setSlotPan(slot, centredPans[slot]);
-        setTx816SlotTune(slot, rawDetunes[slot]);
+        tx816Rack.setSlotPan(slot, preset.pan[slot]);
+        setTx816SlotTune(slot, preset.detune[slot]);
+        if (preset.reverb >= 0)
+            setTx816SlotReverb(slot, preset.reverb == 1);
     }
 
+    if (preset.hw >= 0) {
+        Tx816HardwareOptions hw;
+        if (preset.hw == 1) {
+            hw.dacMode = 1; hw.companderError = 0.0f; hw.tdmMix = false; hw.noiseFloorDb = -120.0f;
+        } else if (preset.hw == 2) {
+            hw.companderError = 2.0f; hw.noiseFloorDb = -84.0f;
+        }
+        tx816Rack.hardwareOptions = hw;
+    }
+
+    tx816MasterPresetEdited = false;
     forceRefreshUI = true;
     triggerAsyncUpdate();
 }
@@ -1320,6 +1469,16 @@ void DexedAudioProcessor::setTx816SlotReverb(int slot, bool enabled)
     tx816Rack.setSlotReverbEnabled(slot, enabled);
     enqueueRealtimeCommand({ RealtimeCommandType::SetReverb, (uint8_t) slot, 0, enabled ? 1.0f : 0.0f });
     forceRefreshUI = true;
+}
+
+void DexedAudioProcessor::setTx816HardwareModel(bool enabled)
+{
+    for (int slot = 0; slot < Tx816RackState::numSlots; ++slot) {
+        if (realtimeReady)
+            enqueueRealtimeCommand({ RealtimeCommandType::SetHardwareModel, (uint8_t) slot, (int16_t) (enabled ? 1 : 0), 0.0f });
+        else if (tx816Tf1Engines[(size_t) slot] != nullptr)
+            tx816Tf1Engines[(size_t) slot]->setHardwareModel(enabled);
+    }
 }
 
 void DexedAudioProcessor::setTx816RackReverb(bool enabled)

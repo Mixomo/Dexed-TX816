@@ -31,74 +31,248 @@
 
 #include "msfa/fm_op_kernel.h"
 
+namespace Tx816Theme {
+const Colour silk(0xffe9e7e0);
+const Colour silkDim(0xffa3a19a);
+const Colour panel(0xff1d1f21);
+const Colour panelHi(0xff2a2d30);
+const Colour inset(0xff0c0d0e);
+const Colour outline(0xff60666c);
+const Colour outlineHi(0xff9aa0a6);
+const Colour led(0xffff3b30);
+const Colour amber(0xffffb02e);
+}
+
+// Front-panel style controls: key-cap buttons, LED toggles, recessed
+// selectors and fader-cap sliders, high-contrast silk-screen text.
 struct DexedAudioProcessorEditor::Tx816ControlsLookAndFeel : public LookAndFeel_V4 {
     Tx816ControlsLookAndFeel() {
-        setColour(TextButton::buttonColourId, Colour(0xff202326));
-        setColour(TextButton::buttonOnColourId, Colour(0xff3c3020));
-        setColour(TextButton::textColourOffId, Colour(0xffe1dfd6));
-        setColour(TextButton::textColourOnId, Colour(0xffff3535));
-        setColour(ComboBox::backgroundColourId, Colour(0xff090b0c));
-        setColour(ComboBox::outlineColourId, Colour(0xff4b5155));
-        setColour(ComboBox::textColourId, Colour(0xffe1dfd6));
-        setColour(Slider::trackColourId, Colour(0xff8f2f2f));
-        setColour(Slider::thumbColourId, Colour(0xffff3535));
-        setColour(Slider::textBoxTextColourId, Colour(0xffe1dfd6));
-        setColour(Slider::textBoxBackgroundColourId, Colour(0xff080909));
-        setColour(Slider::textBoxOutlineColourId, Colour(0xff4b5155));
-        setColour(ToggleButton::textColourId, Colour(0xffe1dfd6));
-        setColour(ToggleButton::tickColourId, Colour(0xffff3535));
+        using namespace Tx816Theme;
+        setColour(TextButton::buttonColourId, panelHi);
+        setColour(TextButton::buttonOnColourId, panelHi);
+        setColour(TextButton::textColourOffId, silk);
+        setColour(TextButton::textColourOnId, silk);
+        setColour(ComboBox::backgroundColourId, inset);
+        setColour(ComboBox::outlineColourId, outline);
+        setColour(ComboBox::textColourId, silk);
+        setColour(ComboBox::arrowColourId, silk);
+        setColour(PopupMenu::backgroundColourId, Colour(0xff17191b));
+        setColour(PopupMenu::textColourId, silk);
+        setColour(PopupMenu::headerTextColourId, amber);
+        setColour(PopupMenu::highlightedBackgroundColourId, Colour(0xff4a3418));
+        setColour(PopupMenu::highlightedTextColourId, Colours::white);
+        setColour(Slider::trackColourId, amber);
+        setColour(Slider::thumbColourId, silk);
+        setColour(Slider::textBoxTextColourId, silk);
+        setColour(Slider::textBoxBackgroundColourId, inset);
+        setColour(Slider::textBoxOutlineColourId, outline);
+        setColour(Slider::textBoxHighlightColourId, Colour(0xff4a3418));
+        setColour(TextEditor::backgroundColourId, inset);
+        setColour(TextEditor::textColourId, silk);
+        setColour(TextEditor::outlineColourId, outline);
+        setColour(TextEditor::focusedOutlineColourId, amber);
+        setColour(Label::textColourId, silk);
+        setColour(ToggleButton::textColourId, silk);
+        setColour(ToggleButton::tickColourId, led);
+        setColour(TooltipWindow::backgroundColourId, Colour(0xff17191b));
+        setColour(TooltipWindow::textColourId, silk);
+        setColour(TooltipWindow::outlineColourId, outline);
+    }
+
+    static Font labelFont(float size = 12.5f) {
+        Font f(size, Font::bold);
+        f.setExtraKerningFactor(0.04f);
+        return f;
+    }
+
+    void drawKeyCap(Graphics& g, Rectangle<float> r, bool over, bool down, bool latched) {
+        using namespace Tx816Theme;
+        g.setColour(Colour(0xff050606));
+        g.fillRoundedRectangle(r.expanded(0.5f), 4.0f);
+        auto cap = r.reduced(1.0f).translated(0.0f, down ? 1.0f : 0.0f);
+        const Colour top = down ? Colour(0xff26292c) : (over ? Colour(0xff474c51) : Colour(0xff3b3f43));
+        const Colour bottom = down ? Colour(0xff1a1c1e) : Colour(0xff222528);
+        g.setGradientFill(ColourGradient(top, cap.getTopLeft(), bottom, cap.getBottomLeft(), false));
+        g.fillRoundedRectangle(cap, 3.0f);
+        g.setColour(Colours::white.withAlpha(down ? 0.04f : 0.12f));
+        g.drawLine(cap.getX() + 3.0f, cap.getY() + 1.0f, cap.getRight() - 3.0f, cap.getY() + 1.0f, 1.0f);
+        g.setColour(latched ? amber : (over ? outlineHi : outline));
+        g.drawRoundedRectangle(cap, 3.0f, latched ? 1.4f : 1.0f);
     }
 
     void drawButtonBackground(Graphics& g, Button& button, const Colour&, bool over, bool down) override {
-        auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
-        Colour top = down ? Colour(0xff161819) : Colour(0xff303438);
-        Colour bottom = down ? Colour(0xff2f1616) : Colour(0xff101213);
-        if (over)
-            top = top.brighter(0.18f);
-        g.setGradientFill(ColourGradient(top, bounds.getTopLeft(), bottom, bounds.getBottomLeft(), false));
-        g.fillRoundedRectangle(bounds, 4.0f);
-        g.setColour(Colour(0xff6a7074));
-        g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
+        drawKeyCap(g, button.getLocalBounds().toFloat(), over && button.isEnabled(), down, button.getToggleState());
     }
 
-    void drawLinearSlider(Graphics& g, int x, int y, int width, int height, float sliderPos,
-                          float, float, const Slider::SliderStyle, Slider&) override {
-        auto track = Rectangle<float>((float) x, (float) y + height * 0.45f, (float) width, 6.0f);
-        g.setColour(Colour(0xff080909));
-        g.fillRoundedRectangle(track, 3.0f);
-        g.setColour(Colour(0xff8f2f2f));
-        g.fillRoundedRectangle(track.withWidth(sliderPos - x), 3.0f);
-        g.setColour(Colour(0xffff3535));
-        g.fillRoundedRectangle(Rectangle<float>(sliderPos - 5.0f, (float) y + 3.0f, 10.0f, (float) height - 6.0f), 3.0f);
+    void drawButtonText(Graphics& g, TextButton& button, bool, bool down) override {
+        using namespace Tx816Theme;
+        auto area = button.getLocalBounds().reduced(8, 2).translated(0, down ? 1 : 0);
+        const bool latched = button.getToggleState();
+        if (latched) {
+            // LED in the key, like the lit switches of the rack frame.
+            auto ledArea = area.removeFromLeft(12).toFloat().withSizeKeepingCentre(7.0f, 7.0f);
+            g.setColour(led.withAlpha(0.25f));
+            g.fillEllipse(ledArea.expanded(3.0f));
+            g.setColour(led);
+            g.fillEllipse(ledArea);
+        }
+        g.setColour(button.isEnabled() ? (latched ? Colours::white : silk) : silkDim.withAlpha(0.5f));
+        g.setFont(labelFont(12.0f));
+        g.drawFittedText(button.getButtonText(), area, Justification::centred, 1, 0.8f);
     }
 
     void drawToggleButton(Graphics& g, ToggleButton& button, bool over, bool down) override {
-        drawButtonBackground(g, button, Colours::black, over, down);
-        g.setColour(button.getToggleState() ? Colour(0xffff3535) : Colour(0xffb8b8b0));
-        g.setFont(Font(12.0f, Font::bold));
-        g.drawFittedText(button.getButtonText(), button.getLocalBounds().reduced(7, 2), Justification::centred, 1);
+        using namespace Tx816Theme;
+        auto bounds = button.getLocalBounds().toFloat();
+        const bool on = button.getToggleState();
+        drawKeyCap(g, bounds, over && button.isEnabled(), down, false);
+        auto ledArea = Rectangle<float>(bounds.getX() + 9.0f, bounds.getCentreY() - 4.0f, 8.0f, 8.0f);
+        g.setColour(Colour(0xff050606));
+        g.fillEllipse(ledArea.expanded(1.5f));
+        if (on) {
+            g.setColour(led.withAlpha(0.28f));
+            g.fillEllipse(ledArea.expanded(4.0f));
+            g.setColour(led);
+        } else {
+            g.setColour(led.withMultipliedBrightness(0.25f).withMultipliedSaturation(0.6f));
+        }
+        g.fillEllipse(ledArea);
+        g.setColour(button.isEnabled() ? (on ? Colours::white : silk) : silkDim.withAlpha(0.5f));
+        g.setFont(labelFont(12.0f));
+        g.drawFittedText(button.getButtonText(), button.getLocalBounds().withTrimmedLeft(24).reduced(4, 2),
+                         Justification::centredLeft, 1, 0.8f);
     }
 
-    void drawButtonText(Graphics& g, TextButton& button, bool, bool) override {
-        g.setColour(button.getToggleState() ? Colour(0xffff3535) : Colour(0xffe1dfd6));
-        g.setFont(Font(12.0f, Font::bold));
-        g.drawFittedText(button.getButtonText(), button.getLocalBounds().reduced(7, 2), Justification::centred, 1);
+    void drawComboBox(Graphics& g, int width, int height, bool, int, int, int, int, ComboBox& box) override {
+        using namespace Tx816Theme;
+        auto r = Rectangle<float>(0.0f, 0.0f, (float) width, (float) height).reduced(0.5f);
+        g.setColour(inset);
+        g.fillRoundedRectangle(r, 3.0f);
+        g.setColour(Colours::black.withAlpha(0.6f));
+        g.drawLine(r.getX() + 2.0f, r.getY() + 1.0f, r.getRight() - 2.0f, r.getY() + 1.0f, 1.0f);
+        g.setColour(box.hasKeyboardFocus(true) ? amber : (box.isMouseOver(true) ? outlineHi : outline));
+        g.drawRoundedRectangle(r, 3.0f, 1.0f);
+        const float cx = (float) width - 14.0f, cy = (float) height * 0.5f;
+        Path arrow;
+        arrow.startNewSubPath(cx - 4.5f, cy - 2.0f);
+        arrow.lineTo(cx, cy + 2.5f);
+        arrow.lineTo(cx + 4.5f, cy - 2.0f);
+        g.setColour(box.isEnabled() ? silk : silkDim.withAlpha(0.4f));
+        g.strokePath(arrow, PathStrokeType(1.6f));
+    }
+
+    Font getComboBoxFont(ComboBox&) override { return Font(13.5f); }
+    Font getPopupMenuFont() override { return Font(14.0f); }
+    Font getLabelFont(Label& label) override { return label.getFont(); }
+
+    void positionComboBoxText(ComboBox& box, Label& label) override {
+        label.setBounds(8, 1, box.getWidth() - 30, box.getHeight() - 2);
+        label.setFont(getComboBoxFont(box));
+    }
+
+    void drawLinearSlider(Graphics& g, int x, int y, int width, int height, float sliderPos,
+                          float, float, const Slider::SliderStyle style, Slider& slider) override {
+        using namespace Tx816Theme;
+        if (style == Slider::LinearVertical) {
+            const float cx = (float) x + (float) width * 0.5f;
+            auto groove = Rectangle<float>(cx - 2.5f, (float) y, 5.0f, (float) height);
+            g.setColour(inset);
+            g.fillRoundedRectangle(groove.expanded(1.0f), 3.0f);
+            g.setColour(Colours::black);
+            g.drawRoundedRectangle(groove.expanded(1.0f), 3.0f, 1.0f);
+            g.setColour(amber.withAlpha(0.9f));
+            g.fillRoundedRectangle(Rectangle<float>(cx - 2.0f, sliderPos, 4.0f, jmax(0.0f, (float) (y + height) - sliderPos)), 2.0f);
+            g.setColour(silkDim.withAlpha(0.45f));
+            for (int i = 0; i <= 4; ++i) {
+                const float ty = (float) y + (float) height * (float) i / 4.0f;
+                g.drawLine(cx + 8.0f, ty, cx + 12.0f, ty, 1.0f);
+                g.drawLine(cx - 12.0f, ty, cx - 8.0f, ty, 1.0f);
+            }
+            auto cap = Rectangle<float>(cx - 11.0f, sliderPos - 5.0f, 22.0f, 10.0f);
+            g.setColour(Colours::black.withAlpha(0.5f));
+            g.fillRoundedRectangle(cap.translated(0.0f, 1.5f), 2.5f);
+            g.setGradientFill(ColourGradient(Colour(0xffd9d7d0), cap.getTopLeft(), Colour(0xff8c8a84), cap.getBottomLeft(), false));
+            g.fillRoundedRectangle(cap, 2.5f);
+            g.setColour(Colour(0xff1b1c1d));
+            g.drawRoundedRectangle(cap, 2.5f, 1.0f);
+            g.drawLine(cap.getX() + 3.0f, cap.getCentreY(), cap.getRight() - 3.0f, cap.getCentreY(), 1.6f);
+            return;
+        }
+        const float cy = (float) y + (float) height * 0.5f;
+        auto groove = Rectangle<float>((float) x, cy - 2.5f, (float) width, 5.0f);
+        g.setColour(inset);
+        g.fillRoundedRectangle(groove.expanded(1.0f), 3.0f);
+        g.setColour(Colours::black);
+        g.drawRoundedRectangle(groove.expanded(1.0f), 3.0f, 1.0f);
+
+        // Bipolar controls (pan, detune) fill from their centre detent.
+        const bool bipolar = slider.getMinimum() < 0.0 && slider.getMaximum() > 0.0;
+        const float originX = bipolar ? (float) x + (float) (slider.valueToProportionOfLength(0.0) * width) : (float) x;
+        const float from = jmin(originX, sliderPos), to = jmax(originX, sliderPos);
+        g.setColour(amber.withAlpha(slider.isEnabled() ? 0.9f : 0.3f));
+        g.fillRoundedRectangle(Rectangle<float>(from, cy - 2.0f, jmax(0.0f, to - from), 4.0f), 2.0f);
+
+        // Scale ticks: ends, quarters and the centre detent.
+        g.setColour(silkDim.withAlpha(0.45f));
+        for (int i = 0; i <= 4; ++i) {
+            const float tx = (float) x + (float) width * (float) i / 4.0f;
+            g.drawLine(tx, cy + 6.0f, tx, cy + (i == 2 ? 10.0f : 8.0f), 1.0f);
+        }
+
+        // Fader cap.
+        auto cap = Rectangle<float>(sliderPos - 6.0f, cy - 9.0f, 12.0f, 18.0f);
+        g.setColour(Colours::black.withAlpha(0.5f));
+        g.fillRoundedRectangle(cap.translated(0.0f, 1.5f), 2.5f);
+        g.setGradientFill(ColourGradient(Colour(0xffd9d7d0), cap.getTopLeft(), Colour(0xff8c8a84), cap.getBottomLeft(), false));
+        g.fillRoundedRectangle(cap, 2.5f);
+        g.setColour(Colour(0xff1b1c1d));
+        g.drawRoundedRectangle(cap, 2.5f, 1.0f);
+        g.drawLine(cap.getCentreX(), cap.getY() + 3.0f, cap.getCentreX(), cap.getBottom() - 3.0f, 1.6f);
+    }
+
+    Label* createSliderTextBox(Slider& slider) override {
+        auto* label = LookAndFeel_V4::createSliderTextBox(slider);
+        label->setFont(Font(13.0f, Font::bold));
+        label->setJustificationType(Justification::centred);
+        return label;
     }
 };
 
+// Recessed panel below the rack: one brushed plate split into titled sections.
 struct DexedAudioProcessorEditor::Tx816ModulePanel : public Component {
+    struct Section { Rectangle<int> area; String title; };
+    Array<Section> sections;
+
     void paint(Graphics& g) override {
+        using namespace Tx816Theme;
         auto bounds = getLocalBounds().toFloat();
-        g.setGradientFill(ColourGradient(Colour(0xff272b2e), bounds.getTopLeft(),
-                                         Colour(0xff101214), bounds.getBottomLeft(), false));
-        g.fillRoundedRectangle(bounds, 6.0f);
+        g.setGradientFill(ColourGradient(Colour(0xff26292c), bounds.getTopLeft(), Colour(0xff141617), bounds.getBottomLeft(), false));
+        g.fillRoundedRectangle(bounds, 5.0f);
         g.setColour(Colour(0xff050606));
-        g.drawRoundedRectangle(bounds.reduced(1.0f), 6.0f, 2.0f);
-        g.setColour(Colour(0x22000000));
-        for (int y = 10; y < getHeight(); y += 7)
-            g.drawHorizontalLine(y, 14.0f, (float) getWidth() - 14.0f);
-        g.setColour(Colour(0x33ffffff));
-        g.drawLine(16.0f, 44.0f, (float) getWidth() - 16.0f, 44.0f);
+        g.drawRoundedRectangle(bounds.reduced(0.5f), 5.0f, 1.5f);
+        g.setColour(Colours::white.withAlpha(0.06f));
+        g.drawLine(8.0f, 1.5f, bounds.getRight() - 8.0f, 1.5f, 1.0f);
+
+        for (const auto& section : sections) {
+            auto r = section.area.toFloat();
+            g.setColour(Colour(0xff141516));
+            g.fillRoundedRectangle(r, 4.0f);
+            g.setColour(Colour(0xff050606));
+            g.drawRoundedRectangle(r, 4.0f, 1.2f);
+            g.setColour(Colours::white.withAlpha(0.05f));
+            g.drawLine(r.getX() + 4.0f, r.getBottom() + 0.5f, r.getRight() - 4.0f, r.getBottom() + 0.5f, 1.0f);
+
+            auto title = r.reduced(12.0f, 0.0f).withHeight(22.0f);
+            Font f(11.5f, Font::bold);
+            f.setExtraKerningFactor(0.14f);
+            g.setFont(f);
+            g.setColour(amber);
+            g.fillRect(Rectangle<float>(title.getX(), title.getCentreY() - 4.0f, 3.0f, 8.0f));
+            g.setColour(silk);
+            g.drawText(section.title, title.withTrimmedLeft(9.0f), Justification::centredLeft, false);
+            g.setColour(Colours::white.withAlpha(0.08f));
+            g.drawLine(title.getX(), title.getBottom(), title.getRight(), title.getBottom(), 1.0f);
+        }
     }
 };
 
@@ -199,16 +373,33 @@ DexedAudioProcessorEditor::DexedAudioProcessorEditor (DexedAudioProcessor* owner
         processor->panic();
         tx816Rack.repaint();
     });
+    tx816Rack.setSlotActionCallback([this](int slot, int action) {
+        // TF1 front-panel switches: SW1/SW2 step the program, SW3 toggles
+        // COMMON/INDIVIDUAL, the MEMORY PROTECT LED toggles protection.
+        if (action == Tx816RackComponent::actionProgramUp || action == Tx816RackComponent::actionProgramDown) {
+            if (slot != processor->tx816Rack.selectedSlot)
+                processor->setTx816SelectedSlot(slot);
+            const int step = action == Tx816RackComponent::actionProgramUp ? 1 : -1;
+            const int program = (processor->tx816Rack.slots[(size_t) slot].program + step + 32) % 32;
+            processor->setTx816SlotProgram(slot, program);
+        } else {
+            processor->handleTx816SlotAction(slot, action);
+        }
+        updateModuleControls();
+        updateUI();
+        tx816Rack.repaint();
+    });
     frameComponent.addAndMakeVisible(globalVolumeLabel);
-    globalVolumeLabel.setText("GLOBAL VOL", dontSendNotification);
-    globalVolumeLabel.setColour(Label::textColourId, Colour(0xffd8d8d2));
-    globalVolumeLabel.setJustificationType(Justification::centred);
+    globalVolumeLabel.setText("MASTER VOLUME", dontSendNotification);
+    globalVolumeLabel.setColour(Label::textColourId, Tx816Theme::silk);
+    globalVolumeLabel.setFont(Tx816ControlsLookAndFeel::labelFont(11.5f));
+    globalVolumeLabel.setJustificationType(Justification::centredLeft);
 
     frameComponent.addAndMakeVisible(globalVolumeSlider);
     globalVolumeSlider.setLookAndFeel(tx816ControlsLookAndFeel.get());
     globalVolumeSlider.setSliderStyle(Slider::LinearHorizontal);
-    globalVolumeSlider.setTextBoxStyle(Slider::TextBoxRight, false, 58, 20);
-    globalVolumeSlider.setRange(0.0, 1.5, 0.01);
+    globalVolumeSlider.setTextBoxStyle(Slider::TextBoxRight, false, 52, 20);
+    globalVolumeSlider.setRange(0.0, 1.0, 0.01); // the processor clamps the rack master to 0..1
     globalVolumeSlider.setValue(processor->tx816Rack.globalOutputLevel, dontSendNotification);
     globalVolumeSlider.addListener(this);
 
@@ -226,25 +417,32 @@ DexedAudioProcessorEditor::DexedAudioProcessorEditor (DexedAudioProcessor* owner
     auto addLabel = [this](Label& label, const String& text) {
         moduleDropdown->addAndMakeVisible(label);
         label.setText(text, dontSendNotification);
-        label.setColour(Label::textColourId, Colour(0xffd8d8d2));
+        label.setColour(Label::textColourId, Tx816Theme::silkDim);
+        label.setFont(Tx816ControlsLookAndFeel::labelFont(11.5f));
         label.setJustificationType(Justification::centredLeft);
     };
 
     addLabel(moduleTitleLabel, "TF1");
-    moduleTitleLabel.setFont(Font(18.0f, Font::bold));
-    addLabel(programLabel, "Program");
-    addLabel(panLabel, "Pan");
-    addLabel(tuneLabel, "Detune");
-    addLabel(volumeLabel, "Volume");
-    addLabel(cloneLabel, "Clone to");
-    addLabel(modulePresetLabel, "TF1 preset");
-    addLabel(uiScaleLabel, "SCALE");
+    moduleTitleLabel.setFont(Font(21.0f, Font::bold));
+    moduleTitleLabel.setColour(Label::textColourId, Tx816Theme::silk);
+    addLabel(programLabel, "PROGRAM");
+    addLabel(panLabel, "PAN");
+    addLabel(tuneLabel, "DETUNE");
+    addLabel(volumeLabel, "VOLUME");
+    addLabel(cloneLabel, "CLONE TO");
+    addLabel(modulePresetLabel, "TF1 PRESET");
+    frameComponent.addAndMakeVisible(uiScaleLabel);
+    uiScaleLabel.setText("SCALE", dontSendNotification);
+    uiScaleLabel.setColour(Label::textColourId, Tx816Theme::silk);
+    uiScaleLabel.setFont(Tx816ControlsLookAndFeel::labelFont(11.5f));
+    uiScaleLabel.setJustificationType(Justification::centredRight);
 
     moduleDropdown->addAndMakeVisible(moduleProgram);
     moduleProgram.addListener(this);
     frameComponent.addAndMakeVisible(masterPresetLabel);
-    masterPresetLabel.setText("RACK PRESET", dontSendNotification);
-    masterPresetLabel.setColour(Label::textColourId, Colour(0xffd8d8d2));
+    masterPresetLabel.setText("MASTER PRESET", dontSendNotification);
+    masterPresetLabel.setColour(Label::textColourId, Tx816Theme::silk);
+    masterPresetLabel.setFont(Tx816ControlsLookAndFeel::labelFont(11.5f));
     masterPresetLabel.setJustificationType(Justification::centredLeft);
     frameComponent.addAndMakeVisible(masterPreset);
     masterPreset.setLookAndFeel(tx816ControlsLookAndFeel.get());
@@ -255,8 +453,38 @@ DexedAudioProcessorEditor::DexedAudioProcessorEditor (DexedAudioProcessor* owner
     moduleDropdown->addAndMakeVisible(cloneTarget);
     for (int i = 0; i < Tx816RackState::numSlots; ++i)
         cloneTarget.addItem("TF1-" + String(i + 1), i + 1);
-    moduleDropdown->addAndMakeVisible(uiScale);
+
+    moduleDropdown->addAndMakeVisible(hwStageLabel);
+    hwStageLabel.setText("OUTPUT STAGE (ALL TF1)", dontSendNotification);
+    hwStageLabel.setColour(Label::textColourId, Tx816Theme::silkDim);
+    hwStageLabel.setFont(Tx816ControlsLookAndFeel::labelFont(11.0f));
+    hwStageLabel.setJustificationType(Justification::centredLeft);
+    moduleDropdown->addAndMakeVisible(hwDacMode);
+    hwDacMode.addItem("DAC 12-bit + scaler", 1);
+    hwDacMode.addItem("DAC ideal 15-bit", 2);
+    moduleDropdown->addAndMakeVisible(hwCompander);
+    hwCompander.addItem("Scaler: perfect", 1);
+    hwCompander.addItem("Scaler: 1% parts", 2);
+    hwCompander.addItem("Scaler: worn unit", 3);
+    moduleDropdown->addAndMakeVisible(hwNoise);
+    hwNoise.addItem("Noise off", 1);
+    hwNoise.addItem("Noise -96 dB", 2);
+    hwNoise.addItem("Noise -90 dB", 3);
+    hwNoise.addItem("Noise -84 dB", 4);
+    hwNoise.addItem("Noise -78 dB", 5);
+    moduleDropdown->addAndMakeVisible(hwTdmButton);
+    hwTdmButton.setButtonText("TDM MIX");
+    hwDacMode.setTooltip("BA9221 12-bit DAC with the 2-bit analog scaler (original), or an ideal 15-bit converter");
+    hwCompander.setTooltip("Gain mismatch of the /2 /4 /8 scaler taps: the subtle DX7 'fizz' on decays");
+    hwNoise.setTooltip("Analog noise floor of each TF1 output, independent per module");
+    hwTdmButton.setTooltip("Voices latched in their own 1/16-sample slot of the OPS time multiplex");
+    hwDacMode.onChange = [this] { applyHardwareOptionsFromControls(); };
+    hwCompander.onChange = [this] { applyHardwareOptionsFromControls(); };
+    hwNoise.onChange = [this] { applyHardwareOptionsFromControls(); };
+    hwTdmButton.onClick = [this] { applyHardwareOptionsFromControls(); };
+    frameComponent.addAndMakeVisible(uiScale);
     uiScale.setLookAndFeel(tx816ControlsLookAndFeel.get());
+    uiScale.setTooltip("Interface scale");
     for (const auto percent : { 70, 80, 90, 100, 110, 125 })
         uiScale.addItem(String(percent) + "%", percent);
     const int initialScalePercent = juce::jlimit(70, 125, juce::roundToInt(processor->getZoomFactor() * 100.0f));
@@ -272,11 +500,16 @@ DexedAudioProcessorEditor::DexedAudioProcessorEditor (DexedAudioProcessor* owner
     };
 
     setupButton(loadModuleButton, "LOAD");
-    setupButton(unloadModuleButton, "Unload");
-    setupButton(cloneModuleButton, "Clone");
-    setupButton(loadCartButton, "Load Cart");
-    setupButton(globalStackButton, "UNISON STACK");
-    setupButton(advancedButton, "Advanced Editor");
+    setupButton(unloadModuleButton, "UNLOAD");
+    setupButton(cloneModuleButton, "CLONE");
+    setupButton(loadCartButton, "LOAD CART");
+    setupButton(globalStackButton, "UNISON STACK (ALL 8)");
+    setupButton(advancedButton, "ADVANCED EDITOR");
+    loadModuleButton.setTooltip("Install this TF1 in the mix");
+    unloadModuleButton.setTooltip("Remove this TF1 from the mix (NO VOICE)");
+    loadCartButton.setTooltip("Load a DX7 32-voice cartridge (.syx) into this TF1");
+    globalStackButton.setTooltip("Copy this TF1's cartridge, program and Function bank to all eight modules");
+    resetModuleButton.setTooltip("Volume 1.00, Pan centre, Detune 0");
     setupButton(masterImportButton, "IMPORT");
     setupButton(masterExportButton, "EXPORT");
     setupButton(moduleImportButton, "IMPORT");
@@ -301,6 +534,19 @@ DexedAudioProcessorEditor::DexedAudioProcessorEditor (DexedAudioProcessor* owner
         button.addListener(this);
     };
     setupRackButton(rackReverbButton, "REVERB ALL");
+    rackReverbButton.setTooltip("Optional post-engine ambience on all eight TF1s");
+    globalLimiterButton.setTooltip("Sample-accurate stereo peak limiter at 0.98 on the rack sum");
+
+    moduleDropdown->addAndMakeVisible(moduleReverbButton);
+    moduleReverbButton.setButtonText("REVERB");
+    moduleReverbButton.setTooltip("Optional post-engine ambience on this TF1 only");
+    moduleReverbButton.onClick = [this] {
+        if (updatingModuleControls)
+            return;
+        processor->setTx816SlotReverb(processor->tx816Rack.selectedSlot, moduleReverbButton.getToggleState());
+        updateModuleControls();
+        tx816Rack.repaint();
+    };
 
     frameComponent.addAndMakeVisible(controlsVisibleButton);
     controlsVisibleButton.setButtonText("CONTROLS");
@@ -323,6 +569,7 @@ DexedAudioProcessorEditor::DexedAudioProcessorEditor (DexedAudioProcessor* owner
     };
 
     setupSlider(panSlider, -1.0, 1.0, 0.01, 0.0);
+    tuneSlider.setTextValueSuffix(" c");
     setupSlider(tuneSlider, -100.0, 100.0, 0.01, 0.0);
     setupSlider(volumeSlider, 0.0, 1.5, 0.01, 1.0);
     panSlider.setDoubleClickReturnValue(true, 0.0);
@@ -357,6 +604,30 @@ DexedAudioProcessorEditor::DexedAudioProcessorEditor (DexedAudioProcessor* owner
     // The DX7 is a badass on the bass, keep it that way
     midiKeyboard.setLowestVisibleKey(24);
     midiKeyboard.setTitle("Keyboard keys");
+
+    // Velocity for the on-screen keyboard: fixed value, or TOUCH = from where
+    // the key is clicked (top of the key soft, bottom loud).
+    frameComponent.addAndMakeVisible(keyboardVelocityLabel);
+    keyboardVelocityLabel.setText("VELOCITY", dontSendNotification);
+    keyboardVelocityLabel.setFont(Tx816ControlsLookAndFeel::labelFont(11.0f));
+    keyboardVelocityLabel.setColour(Label::textColourId, Tx816Theme::silk);
+    keyboardVelocityLabel.setJustificationType(Justification::centred);
+    frameComponent.addAndMakeVisible(keyboardVelocitySlider);
+    keyboardVelocitySlider.setLookAndFeel(tx816ControlsLookAndFeel.get());
+    keyboardVelocitySlider.setSliderStyle(Slider::LinearVertical);
+    keyboardVelocitySlider.setTextBoxStyle(Slider::TextBoxRight, false, 44, 20);
+    keyboardVelocitySlider.setRange(1.0, 127.0, 1.0);
+    keyboardVelocitySlider.setDoubleClickReturnValue(true, 100.0);
+    keyboardVelocitySlider.setValue(processor->tx816KeyboardVelocity, dontSendNotification);
+    keyboardVelocitySlider.setTooltip("MIDI velocity sent by the on-screen keyboard (double-click: 100)");
+    keyboardVelocitySlider.onValueChange = [this] { applyKeyboardVelocity(); };
+    frameComponent.addAndMakeVisible(keyboardTouchButton);
+    keyboardTouchButton.setLookAndFeel(tx816ControlsLookAndFeel.get());
+    keyboardTouchButton.setButtonText("TOUCH");
+    keyboardTouchButton.setToggleState(processor->tx816KeyboardTouch, dontSendNotification);
+    keyboardTouchButton.setTooltip("Velocity from the click position on the key: top soft, bottom loud");
+    keyboardTouchButton.onClick = [this] { applyKeyboardVelocity(); };
+    applyKeyboardVelocity();
 
     advancedPanel.addChildComponent(&global);
     global.bind(this);
@@ -421,62 +692,128 @@ void DexedAudioProcessorEditor::resized() {
     auto rackArea = area.removeFromTop(jmin(TX816_RACK_HEIGHT, area.getHeight()));
     tx816Rack.setBounds(rackArea);
 
+    // MASTER plate in the rack frame (x 34..284, y 140..330 of the rack).
     auto masterControls = rackArea.reduced(34, 0).withWidth(250);
-    masterPresetLabel.setBounds(masterControls.withY(rackArea.getY() + 140).withHeight(16));
-    masterPreset.setBounds(masterControls.withY(rackArea.getY() + 156).withHeight(26));
-    masterImportButton.setBounds(masterControls.withY(rackArea.getY() + 186).withWidth(120).withHeight(24));
-    masterExportButton.setBounds(masterControls.withX(masterControls.getX() + 128).withY(rackArea.getY() + 186).withWidth(120).withHeight(24));
-    globalVolumeLabel.setBounds(masterControls.withY(rackArea.getY() + 216).withHeight(16));
-    globalVolumeSlider.setBounds(masterControls.withY(rackArea.getY() + 232).withHeight(22));
-    globalLimiterButton.setBounds(masterControls.withY(rackArea.getY() + 260).withHeight(22));
-    rackReverbButton.setBounds(masterControls.withY(rackArea.getY() + 284).withHeight(22));
-    helpButton.setBounds(masterControls.withY(rackArea.getY() + 310).withWidth(78).withHeight(22));
-    controlsVisibleButton.setBounds(masterControls.withX(masterControls.getX() + 86).withY(rackArea.getY() + 310).withWidth(78).withHeight(22));
-    keyboardVisibleButton.setBounds(masterControls.withX(masterControls.getX() + 172).withY(rackArea.getY() + 310).withWidth(78).withHeight(22));
+    auto masterRow = [&](int y, int h) { return masterControls.withY(rackArea.getY() + y).withHeight(h); };
+    masterPresetLabel.setBounds(masterRow(140, 14));
+    masterPreset.setBounds(masterRow(155, 26));
+    {
+        auto r = masterRow(185, 22);
+        masterImportButton.setBounds(r.removeFromLeft(121));
+        masterExportButton.setBounds(r.withTrimmedLeft(8));
+    }
+    globalVolumeLabel.setBounds(masterRow(212, 14));
+    globalVolumeSlider.setBounds(masterRow(226, 24));
+    {
+        auto r = masterRow(255, 22);
+        globalLimiterButton.setBounds(r.removeFromLeft(121));
+        rackReverbButton.setBounds(r.withTrimmedLeft(8));
+    }
+    {
+        auto r = masterRow(282, 22);
+        helpButton.setBounds(r.removeFromLeft(121));
+        r.removeFromLeft(8);
+        uiScaleLabel.setBounds(r.removeFromLeft(46));
+        uiScale.setBounds(r.withTrimmedLeft(6));
+    }
+    {
+        auto r = masterRow(309, 22);
+        controlsVisibleButton.setBounds(r.removeFromLeft(121));
+        keyboardVisibleButton.setBounds(r.withTrimmedLeft(8));
+    }
 
     if (showRackControls)
-        moduleDropdown->setBounds(area.removeFromTop(TX816_DROPDOWN_HEIGHT).reduced(0, 14));
+        moduleDropdown->setBounds(area.removeFromTop(TX816_DROPDOWN_HEIGHT).reduced(0, 12));
     moduleDropdown->setVisible(showRackControls);
 
-    auto d = moduleDropdown->getLocalBounds().reduced(24, 18);
-    auto top = d.removeFromTop(44);
-    moduleTitleLabel.setBounds(top.removeFromLeft(230));
-    loadModuleButton.setBounds(top.removeFromLeft(86).reduced(5, 4));
-    unloadModuleButton.setBounds(top.removeFromLeft(90).reduced(5, 4));
-    loadCartButton.setBounds(top.removeFromLeft(112).reduced(5, 4));
-    globalStackButton.setBounds(top.removeFromLeft(140).reduced(5, 4));
-    advancedButton.setBounds(top.removeFromLeft(150).reduced(5, 4));
-    uiScaleLabel.setBounds(top.removeFromLeft(44));
-    uiScale.setBounds(top.removeFromLeft(84).reduced(5, 4));
+    // Module panel: title strip, then VOICE | MIXER | RACK sections.
+    auto d = moduleDropdown->getLocalBounds().reduced(18, 12);
+    moduleTitleLabel.setBounds(d.removeFromTop(30).withTrimmedLeft(4));
+    d.removeFromTop(6);
 
-    auto presetRow = d.removeFromTop(44);
-    modulePresetLabel.setBounds(presetRow.removeFromLeft(92));
-    modulePreset.setBounds(presetRow.removeFromLeft(700).reduced(5, 4));
-    moduleImportButton.setBounds(presetRow.removeFromLeft(110).reduced(5, 4));
-    moduleExportButton.setBounds(presetRow.removeFromLeft(110).reduced(5, 4));
+    auto voice = d.removeFromLeft(500);
+    d.removeFromLeft(16);
+    auto mixer = d.removeFromLeft(450);
+    d.removeFromLeft(16);
+    auto rack = d;
+    moduleDropdown->sections.clearQuick();
+    moduleDropdown->sections.add({ voice, "VOICE" });
+    moduleDropdown->sections.add({ mixer, "MIXER" });
+    moduleDropdown->sections.add({ rack, "RACK" });
+    moduleDropdown->repaint();
 
-    auto row = d.removeFromTop(64).reduced(0, 8);
-    programLabel.setBounds(row.removeFromLeft(64));
-    moduleProgram.setBounds(row.removeFromLeft(360).reduced(5, 2));
-    volumeLabel.setBounds(row.removeFromLeft(54));
-    volumeSlider.setBounds(row.removeFromLeft(260).reduced(5, 2));
-    panLabel.setBounds(row.removeFromLeft(38));
-    panSlider.setBounds(row.removeFromLeft(240).reduced(5, 2));
-    tuneLabel.setBounds(row.removeFromLeft(58));
-    tuneSlider.setBounds(row.removeFromLeft(260).reduced(5, 2));
-
-    row = d.removeFromTop(64).reduced(0, 8);
-    cloneLabel.setBounds(row.removeFromLeft(72));
-    cloneTarget.setBounds(row.removeFromLeft(96).reduced(4, 2));
-    cloneModuleButton.setBounds(row.removeFromLeft(90).reduced(5, 2));
-    row.removeFromLeft(330);
-    resetModuleButton.setBounds(row.removeFromLeft(140).reduced(5, 2));
+    const int rowH = 28;
+    {
+        auto c = voice.reduced(14, 0).withTrimmedTop(30);
+        programLabel.setBounds(c.removeFromTop(14));
+        moduleProgram.setBounds(c.removeFromTop(rowH));
+        c.removeFromTop(8);
+        modulePresetLabel.setBounds(c.removeFromTop(14));
+        auto presetRow = c.removeFromTop(rowH);
+        moduleExportButton.setBounds(presetRow.removeFromRight(78));
+        presetRow.removeFromRight(6);
+        moduleImportButton.setBounds(presetRow.removeFromRight(78));
+        presetRow.removeFromRight(6);
+        modulePreset.setBounds(presetRow);
+        c.removeFromTop(12);
+        auto r = c.removeFromTop(rowH);
+        const int w = (r.getWidth() - 3 * 6) / 4;
+        loadCartButton.setBounds(r.removeFromLeft(w)); r.removeFromLeft(6);
+        advancedButton.setBounds(r.removeFromLeft(w + 20)); r.removeFromLeft(6);
+        loadModuleButton.setBounds(r.removeFromLeft(w - 10)); r.removeFromLeft(6);
+        unloadModuleButton.setBounds(r);
+    }
+    {
+        auto c = mixer.reduced(14, 0).withTrimmedTop(32);
+        auto sliderRow = [&](Label& label, Slider& slider) {
+            auto r = c.removeFromTop(32);
+            label.setBounds(r.removeFromLeft(66));
+            slider.setBounds(r);
+            c.removeFromTop(4);
+        };
+        sliderRow(volumeLabel, volumeSlider);
+        sliderRow(panLabel, panSlider);
+        sliderRow(tuneLabel, tuneSlider);
+        c.removeFromTop(6);
+        auto r = c.removeFromTop(rowH);
+        moduleReverbButton.setBounds(r.removeFromLeft(150));
+        resetModuleButton.setBounds(r.removeFromRight(150));
+    }
+    {
+        auto c = rack.reduced(14, 0).withTrimmedTop(30);
+        globalStackButton.setBounds(c.removeFromTop(rowH));
+        c.removeFromTop(8);
+        auto r = c.removeFromTop(rowH);
+        cloneLabel.setBounds(r.removeFromLeft(70));
+        cloneModuleButton.setBounds(r.removeFromRight(90));
+        r.removeFromRight(6);
+        cloneTarget.setBounds(r);
+        c.removeFromTop(8);
+        hwStageLabel.setBounds(c.removeFromTop(14));
+        r = c.removeFromTop(26);
+        hwTdmButton.setBounds(r.removeFromRight(112));
+        r.removeFromRight(6);
+        hwDacMode.setBounds(r);
+        c.removeFromTop(6);
+        r = c.removeFromTop(26);
+        const int half = (r.getWidth() - 6) / 2;
+        hwCompander.setBounds(r.removeFromLeft(half));
+        hwNoise.setBounds(r.withTrimmedLeft(6));
+    }
 
     if (showRackKeyboard) {
         auto keyboardArea = area.removeFromBottom(TX816_KEYBOARD_HEIGHT).reduced(0, 8);
         midiKeyboard.setBounds(keyboardArea.withSizeKeepingCentre(jmin(1200, keyboardArea.getWidth()), keyboardArea.getHeight()));
+        auto left = keyboardArea.withWidth(midiKeyboard.getX() - keyboardArea.getX() - 8);
+        keyboardVelocityLabel.setBounds(left.removeFromTop(16));
+        keyboardVelocitySlider.setBounds(left.reduced(0, 2));
+        auto right = keyboardArea.withLeft(midiKeyboard.getRight() + 8);
+        keyboardTouchButton.setBounds(right.withSizeKeepingCentre(right.getWidth(), 26).withY(right.getY() + 16));
     }
     midiKeyboard.setVisible(showRackKeyboard);
+    keyboardVelocityLabel.setVisible(showRackKeyboard);
+    keyboardVelocitySlider.setVisible(showRackKeyboard);
+    keyboardTouchButton.setVisible(showRackKeyboard);
 
     advancedPanel.setSize(880, ADVANCED_EDITOR_HEIGHT);
     operators[0].setBounds(2, 1, 287, 218);
@@ -652,7 +989,7 @@ void DexedAudioProcessorEditor::comboBoxChanged (ComboBox* comboBoxThatHasChange
         if (menu.getSelectedId() <= 1)
             return;
 
-        if (rackPreset && menu.getSelectedId() <= 4) {
+        if (rackPreset && menu.getSelectedId() < DexedAudioProcessor::getNumTx816BuiltinRackPresets() + 2) {
             processor->loadTx816BuiltinRackPreset(menu.getSelectedId() - 2, moduleProgram.getSelectedId() - 1);
             updateModuleControls();
             return;
@@ -662,7 +999,7 @@ void DexedAudioProcessorEditor::comboBoxChanged (ComboBox* comboBoxThatHasChange
         processor->getTx816PresetDirectory(rackPreset).findChildFiles(presets, File::findFiles, false,
                                                                         rackPreset ? "*.tx816rack" : "*.tx816tf1");
         std::sort(presets.begin(), presets.end(), [] (const File& a, const File& b) { return a.getFileName() < b.getFileName(); });
-        const int fileIndex = menu.getSelectedId() - (rackPreset ? 5 : 2);
+        const int fileIndex = menu.getSelectedId() - (rackPreset ? DexedAudioProcessor::getNumTx816BuiltinRackPresets() + 2 : 2);
         if (!juce::isPositiveAndBelow(fileIndex, presets.size()))
             return;
         const auto file = presets[fileIndex];
@@ -833,8 +1170,11 @@ void DexedAudioProcessorEditor::updateModuleControls() {
     const int slot = processor->tx816Rack.selectedSlot;
     const auto& tf1 = processor->tx816Rack.slots[(size_t) slot];
 
-    moduleTitleLabel.setText("TF1-" + String(slot + 1) + "  " + tf1.name, dontSendNotification);
-    loadModuleButton.setButtonText(tf1.enabled ? "Loaded" : "Load Module");
+    moduleTitleLabel.setText("TF1-" + String(slot + 1) + "   " + String(tf1.program + 1).paddedLeft('0', 2) + "  " + tf1.name.toUpperCase()
+                             + (tf1.enabled ? String() : String("   (NOT LOADED)")), dontSendNotification);
+    loadModuleButton.setButtonText(tf1.enabled ? "LOADED" : "LOAD");
+    if (advancedEditorWindow != nullptr)
+        advancedEditorWindow->setName("TF1-" + String(slot + 1) + " Advanced Dexed Editor");
     loadModuleButton.setEnabled(!tf1.enabled);
     unloadModuleButton.setEnabled(tf1.enabled);
 
@@ -856,26 +1196,77 @@ void DexedAudioProcessorEditor::updateModuleControls() {
         allReverb = allReverb && rackTf1.reverbEnabled;
     }
     rackReverbButton.setToggleState(allReverb, dontSendNotification);
+    moduleReverbButton.setToggleState(tf1.reverbEnabled, dontSendNotification);
+
+    const auto& hw = processor->tx816Rack.hardwareOptions;
+    hwDacMode.setSelectedId(hw.dacMode == 1 ? 2 : 1, dontSendNotification);
+    hwCompander.setSelectedId(hw.companderError <= 0.0f ? 1 : (hw.companderError <= 1.0f ? 2 : 3), dontSendNotification);
+    const int noiseId = hw.noiseFloorDb <= -120.0f ? 1 : hw.noiseFloorDb <= -93.0f ? 2 : hw.noiseFloorDb <= -87.0f ? 3 : hw.noiseFloorDb <= -81.0f ? 4 : 5;
+    hwNoise.setSelectedId(noiseId, dontSendNotification);
+    hwTdmButton.setToggleState(hw.tdmMix, dontSendNotification);
+    hwCompander.setEnabled(hw.dacMode == 0);
 
     updatingModuleControls = false;
+}
+
+void DexedAudioProcessorEditor::applyKeyboardVelocity()
+{
+    processor->tx816KeyboardVelocity = juce::jlimit(1, 127, (int) keyboardVelocitySlider.getValue());
+    processor->tx816KeyboardTouch = keyboardTouchButton.getToggleState();
+    // JUCE maps the velocity to 1..127 when the note is sent; in touch mode the
+    // vertical position on the key scales it (top soft, bottom = this value).
+    midiKeyboard.setVelocity((float) processor->tx816KeyboardVelocity / 127.0f, processor->tx816KeyboardTouch);
+    keyboardVelocitySlider.setEnabled(true);
+}
+
+void DexedAudioProcessorEditor::applyHardwareOptionsFromControls()
+{
+    if (updatingModuleControls)
+        return;
+    // The audio thread pushes these rack-wide options into every TF1 engine at
+    // the start of each block (only changes are applied).
+    Tx816HardwareOptions hw = processor->tx816Rack.hardwareOptions;
+    hw.dacMode = hwDacMode.getSelectedId() == 2 ? 1 : 0;
+    static const float compander[] = { 0.0f, 1.0f, 2.0f };
+    hw.companderError = compander[juce::jlimit(0, 2, hwCompander.getSelectedId() - 1)];
+    static const float noise[] = { -120.0f, -96.0f, -90.0f, -84.0f, -78.0f };
+    hw.noiseFloorDb = noise[juce::jlimit(0, 4, hwNoise.getSelectedId() - 1)];
+    hw.tdmMix = hwTdmButton.getToggleState();
+    processor->tx816Rack.hardwareOptions = hw;
+    hwCompander.setEnabled(hw.dacMode == 0);
 }
 
 void DexedAudioProcessorEditor::rebuildCustomPresetMenus()
 {
     const auto rebuild = [this](ComboBox& menu, bool rackPreset) {
         menu.clear(dontSendNotification);
-        menu.addItem(rackPreset ? "Custom rack presets..." : "Custom TF1 presets...", 1);
+        menu.addItem(rackPreset ? "Select master preset..." : "Select TF1 preset...", 1);
         if (rackPreset) {
-            menu.addItem("TX816 RAW", 2);
-            menu.addItem("Wide Sound", 3);
+            const int count = DexedAudioProcessor::getNumTx816BuiltinRackPresets();
+            for (const char* category : { "Accurate", "Raw", "Neutral", "Creative" }) {
+                menu.addSectionHeading(String(category).toUpperCase());
+                for (int i = 0; i < count; ++i)
+                    if (DexedAudioProcessor::getTx816BuiltinRackPresetCategory(i) == category)
+                        menu.addItem(DexedAudioProcessor::getTx816BuiltinRackPresetName(i), i + 2);
+            }
+            menu.addSectionHeading("CUSTOM");
         }
         Array<File> presets;
         processor->getTx816PresetDirectory(rackPreset).findChildFiles(presets, File::findFiles, false,
                                                                         rackPreset ? "*.tx816rack" : "*.tx816tf1");
         std::sort(presets.begin(), presets.end(), [] (const File& a, const File& b) { return a.getFileName() < b.getFileName(); });
         for (int i = 0; i < presets.size(); ++i)
-            menu.addItem(presets.getReference(i).getFileNameWithoutExtension(), i + (rackPreset ? 5 : 2));
-        menu.setSelectedId(1, dontSendNotification);
+            menu.addItem(presets.getReference(i).getFileNameWithoutExtension(), i + (rackPreset ? DexedAudioProcessor::getNumTx816BuiltinRackPresets() + 2 : 2));
+        // Keep the loaded preset visible in the field ("*" = edited since).
+        const String loaded = rackPreset ? processor->tx816MasterPresetName
+                                         : processor->tx816ModulePresetNames[(size_t) processor->tx816Rack.selectedSlot];
+        int loadedId = 1;
+        for (int i = 0; i < menu.getNumItems(); ++i)
+            if (loaded.isNotEmpty() && menu.getItemText(i) == loaded)
+                loadedId = menu.getItemId(i);
+        menu.setSelectedId(loadedId, dontSendNotification);
+        if (rackPreset && loadedId != 1 && processor->tx816MasterPresetEdited)
+            menu.setText(loaded + "  *", dontSendNotification);
     };
     rebuild(masterPreset, true);
     rebuild(modulePreset, false);
@@ -884,17 +1275,18 @@ void DexedAudioProcessorEditor::rebuildCustomPresetMenus()
 void DexedAudioProcessorEditor::showTx816Help()
 {
     const String text = "RACK FRAME\n"
-        "The upper rack is eight TF1 FM tone generators. Click a TF1 to select it. OUT identifies the selected module; the short bar below it is the summed rack output meter. Each TF1 has LOAD, LOCK, ACT and ERR indicators plus MUTE/SOLO controls.\n\n"
+        "The upper rack is eight TF1 FM tone generators in a TX816-style frame. Click a TF1 to select it. OUT SLOT shows the selected module; OUTPUT is the summed rack meter and MIDI IN lights on COMMON MIDI activity. Each TF1 shows its program on a 2-digit LED display (\"--\" when not loaded, \"Er\" on error) and has COMMON, INDIVIDUAL, MEMORY PROTECT and PARAMETER CHANGE LEDs. SW1 and SW2 step the program up and down, SW3 switches COMMON/INDIVIDUAL MIDI reception, and clicking MEM PROTECT toggles memory protection. MUTE/SOLO and the per-module OUTPUT meter are mixer conveniences.\n\n"
         "SOUND ENGINE\n"
-        "Every TF1 is an isolated Synth_Dexed/MiniDexed MKI engine running in a fixed 49.096354 kHz domain derived from the documented 9.4265 MHz TF1 master clock. Host-rate conversion happens after the raw module path, so envelope, LFO, portamento and oscillator timing no longer change with the DAW sample rate. Poly mode is not capped to the original sixteen hardware voices; mono mode uses last-note priority. Each program owns its Yamaha-quantized Function state, including 1.2-cent master tune and the eight-step TF1 output attenuator. Volume, constant-power pan and the rack master remain modern external mixer controls. RACK LIMITER and REVERB are optional post-engine additions.\n\n"
+        "Every TF1 is an isolated Synth_Dexed/MiniDexed MKI engine running in a fixed 49.096354 kHz domain derived from the documented 9.4265 MHz TF1 master clock. Host-rate conversion happens after the raw module path, so envelope, LFO, portamento and oscillator timing no longer change with the DAW sample rate. Poly mode is the TF1's 16 voices with first-note priority; mono mode uses last-note priority. Each program owns its Function state (including the eight-step output attenuator); TUNE MASTER PITCH (1.2-cent steps) is module-wide, as on the hardware. Volume, constant-power pan and the rack master remain modern external mixer controls. RACK LIMITER and REVERB are optional post-engine additions.\n\n"
         "MODULE CONTROLS\n"
         "LOAD installs the selected TF1 in the mix; UNLOAD returns it to NO VOICE. LOAD CART imports a DX7 32-voice cartridge. PROGRAM selects P01-P32 in that cartridge. VOLUME, PAN and DETUNE are the selected TF1 rack-mixer controls. DETUNE is a continuous modern post-Function pitch offset and never edits the Yamaha master-tune memory. RESET returns Volume, Pan and Detune to their neutral defaults. Double-click or right-click any of those sliders to reset that slider. CLONE copies its cartridge, voice and front-panel state to the chosen destination.\n\n"
         "UNISON AND LEVEL\n"
-        "UNISON STACK copies the selected cartridge, program and complete Function bank into all eight independent TF1s, enables COMMON routing and sets every TF1 mixer level to the safe stacking value. It preserves the current rack preset's pan, detune, reverb and RACK LIMITER settings. RACK LIMITER is an independent modern post-sum option with a peak ceiling at 0.98. Muting or soloing excludes a TF1 from the mix without stopping its internal clock, envelopes or phase. CLONE TO defaults to the next TF1 on the right, wrapping TF1-8 back to TF1-1.\n\n"
+        "UNISON STACK copies the selected cartridge, program and complete Function bank into all eight independent TF1s, enables COMMON routing and sets every TF1 mixer level to the safe stacking value. It preserves the current rack preset's pan, detune, reverb and RACK LIMITER settings. RACK LIMITER is an independent modern post-sum option: a sample-accurate, stereo-linked peak limiter with instant attack and an 80 ms release, ceiling 0.98, bit-transparent below the ceiling. Muting or soloing excludes a TF1 from the mix without stopping its internal clock, envelopes or phase. CLONE TO defaults to the next TF1 on the right, wrapping TF1-8 back to TF1-1.\n\n"
         "EFFECTS\n"
-        "REVERB ALL in RACK FRAME enables or disables the optional post-engine ambience across all eight TF1s. The per-module reverb GUI control has been removed. HELP is global and lives in RACK FRAME beside CONTROLS and KEYBOARD.\n\n"
+        "REVERB ALL in the MASTER section switches the optional post-engine ambience on all eight TF1s; REVERB in the MIXER section switches it for the selected TF1 only (its REVERB LED on the rack shows the state). HELP, SCALE, CONTROLS and KEYBOARD live in the MASTER section.\n\n"
         "PRESETS, DISPLAY AND SCALE\n"
-        "TX816 RAW centres the rack Pan and modern Detune controls without changing loaded TF1 content, reverb state, limiter state or internal master tune. The 0.14 per-module level used by UNISON STACK is external mixer headroom for combining eight mono outputs without clipping; it does not alter the internal TF1 engine. Wide Sound uses Pan -0.25, -0.50, -0.75, -1.00, +0.25, +0.50, +0.75, +1.00 and Detune 0.0, -0.5, -1.0, -1.5, 0.0, +0.5, +1.0, +1.5 cents. RACK PRESET IMPORT/EXPORT stores rack/mixer state only and never changes voices, cartridges, banks or TF1 Function Memories. TF1 PRESET IMPORT/EXPORT stores cartridge, voice and all 32 Function Memories. The red P01-P32 display is the active voice number. CONTROLS and KEYBOARD hide/show their sections. SCALE changes the fixed complete-interface scale; there is no free resize handle. ADVANCED EDITOR is bidirectional: its program, cartridge and parameter edits immediately update the selected TF1 rack display and controls; a temporary asterisk marks an edited selected program.\n\nPROJECT LINKS\nUse the links below for the upstream projects that informed TX816: Dexed, MiniDexed, msfa and Mixomo/Dexed-TX816.\n\nCREDITS\nDevelopment and TX816 integration: Mixomo\nhttps://github.com/Mixomo/Dexed-TX816\n\nLICENSES\nTX816 and the inherited Dexed/MiniDexed GPL components: GNU General Public License v3.0 or later; see the repository LICENSE.\nSynth_Dexed/MiniDexed and msfa files retain their upstream GPL-3.0 and Apache-2.0 notices where marked in source.\nJUCE 7: JUCE End User Licence Agreement, with AGPLv3 or commercial licensing; some JUCE modules are ISC-licensed as marked.\nVST3 SDK: Steinberg VST3 License or GPLv3, according to libs/vst3sdk/LICENSE.txt.\nMTS-ESP Client: permissive MIT-style license, copyright ODDSound Ltd.\nC++/CMake/MSVC: build language and toolchain credits; their respective compiler/build-system licenses apply.";
+        "MASTER PRESET built-ins are grouped as ACCURATE (period studio stacks on the TF1's own 1.2-cent tune steps, symmetric around concert pitch, with the original output stage), RAW (no pan or detune, or a clean converter), NEUTRAL (stereo placement only, no detune) and CREATIVE (wide mirrors, ensemble detune, reverb, a worn unit). Detunes are kept small and centred (no two modules more than 15 cents apart) so stacks thicken without turning honky-tonk; in the hardware model each TF1 also has its own crystal, so even 0-cent stacks drift slowly like real modules. The field shows the loaded preset, with * once the mixer is edited. They change pan, detune and in some cases reverb and the output stage - never voices, cartridges or Function memories. "
+        "TX816 RAW centres the rack Pan and modern Detune controls without changing loaded TF1 content, reverb state, limiter state or internal master tune. The 0.14 per-module level used by UNISON STACK is external mixer headroom for combining eight mono outputs without clipping; it does not alter the internal TF1 engine. Wide Sound uses Pan -0.25, -0.50, -0.75, -1.00, +0.25, +0.50, +0.75, +1.00 with every Detune at 0.0: the width comes from pan and from each module's own oscillator phase, so it stays solid in mono without beating. TX816 Manual Chorus applies Yamaha's own owner's-manual recipe: module 1 at concert pitch and modules 2-8 at 3, 6, 9, 12, 15, 18 and 21 tuning steps of 1.2 cents, panned from left (module 1) to right (module 8). Stereo Pairs sends odd modules hard left and even modules hard right, and Console Spread fans modules 1-8 evenly across the stereo field, both with every Detune at 0 - the two classic ways the eight mono XLR outputs were patched into a desk. Every TF1 runs the hardware model: 16-voice first-note-priority polyphony, YM21280 carrier (COM) compensation, per-voice floating 12-bit DAC word, sample-and-hold plus 16 kHz reconstruction filter, free-running oscillator phase from each module's own power-on, an independent LFO per module, and a per-module analog output stage (coupling high-pass, smooth asymmetric op-amp curve, component tolerances). Modules start notes sample-aligned, so stacks sum coherently and fat in the bass - no comb filtering, flanging or chorus unless you detune them yourself. OUTPUT STAGE (module panel) sets the rack-wide converter model, based on Ken Shirriff's reverse-engineering of the DX7 output circuitry: \"DAC 12-bit + scaler\" is the original BA9221 12-bit DAC whose 2-bit analog scaler (/1, /2, /4, /8) adds resolution to quiet signals; \"Scaler\" sets the resistor mismatch between those ranges (each TF1 gets its own), heard as the faint fizz on decays; TDM mix latches every voice in its own 1/16-sample slot of the OPS multiplex (order 1,13,5,11,3,15,7,10,2,14,6,12,4,16,8,9) instead of summing them digitally; Noise adds an independent analog noise floor to each module output. ATTENUATE OUTPUT LEVEL uses the manual's 5 dB steps. RACK PRESET IMPORT/EXPORT stores rack/mixer state only and never changes voices, cartridges, banks or TF1 Function Memories. TF1 PRESET IMPORT/EXPORT stores cartridge, voice and all 32 Function Memories. The red P01-P32 display is the active voice number. CONTROLS and KEYBOARD hide/show their sections. VELOCITY (left of the on-screen keyboard) sets the MIDI velocity the keyboard sends; with TOUCH on, the click position on the key sets it (top of the key soft, bottom at the VELOCITY value). As on the hardware, velocity only changes the sound of operators whose KEY VELOCITY SENSITIVITY is above 0, through the DX7 velocity curve. In the hardware model the TF1 output stage adds +6 dB make-up gain after COM carrier compensation, so two-carrier voices sit at Dexed level and multi-carrier algorithms keep the hardware balance. SCALE (MASTER section) changes the fixed complete-interface scale; there is no free resize handle. ADVANCED EDITOR is bidirectional: its program, cartridge and parameter edits immediately update the selected TF1 rack display and controls; a temporary asterisk marks an edited selected program.\n\nPROJECT LINKS\nUse the links below for the upstream projects that informed TX816: Dexed, MiniDexed, msfa and Mixomo/Dexed-TX816.\n\nCREDITS\nDevelopment and TX816 integration: Mixomo\nhttps://github.com/Mixomo/Dexed-TX816\n\nLICENSES\nTX816 and the inherited Dexed/MiniDexed GPL components: GNU General Public License v3.0 or later; see the repository LICENSE.\nSynth_Dexed/MiniDexed and msfa files retain their upstream GPL-3.0 and Apache-2.0 notices where marked in source.\nJUCE 7: JUCE End User Licence Agreement, with AGPLv3 or commercial licensing; some JUCE modules are ISC-licensed as marked.\nVST3 SDK: Steinberg VST3 License or GPLv3, according to libs/vst3sdk/LICENSE.txt.\nMTS-ESP Client: permissive MIT-style license, copyright ODDSound Ltd.\nC++/CMake/MSVC: build language and toolchain credits; their respective compiler/build-system licenses apply.";
 
     DialogWindow::LaunchOptions options;
     options.content.setOwned(new Tx816HelpPanel(text));

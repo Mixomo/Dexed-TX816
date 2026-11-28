@@ -28,3 +28,6 @@ Thumbs.db
 *.suo
 *.VC.db
 *.VC.opendb
+
+# Release archives (published in GitHub Releases)
+*.zip

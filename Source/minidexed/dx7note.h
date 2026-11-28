@@ -59,7 +59,19 @@ class Dx7Note {
     void transferPortamento(Dx7Note &src);
     void oscSync();
 
+    // TF1 hardware model. The OPS phase accumulators of all 96 oscillators run
+    // continuously, so an idle voice keeps advancing at its last frequency.
+    void advanceIdle();
+    // Each TF1 CPU services a COMMON MIDI key-on at a slightly different time.
+    // jitterQ16 is that delay in internal samples (Q16); it is resolved on the
+    // next compute() once the new operator frequencies are known.
+    void setKeyOnJitter(int32_t jitterQ16, bool oscillatorSync);
+    // Power-on state of the free-running phase accumulators of one voice.
+    void setOperatorPhase(int op, int32_t phase) { if (op >= 0 && op < 6) params_[op].phase = phase; }
+
   private:
+    int32_t pendingJitterQ16_ = -1;
+    bool pendingSync_ = false;
     Env env_[6];
     FmOpParams params_[6];
     PitchEnv pitchenv_;

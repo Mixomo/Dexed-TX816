@@ -63,6 +63,7 @@ void Tx816Tf1Engine::prepare(double sampleRate, int maximumBlockSize,
         schedulerDelayInternalSamples * hostSampleRate / tf1InternalSampleRate));
     vuDecayFactor = VuMeterOutput::getDecayFactor(hostSampleRate);
 
+    analogStage.prepare(hostSampleRate, moduleIndex);
     reverb.setSampleRate(hostSampleRate);
     reverb.reset();
     juce::Reverb::Parameters params;
@@ -77,9 +78,75 @@ void Tx816Tf1Engine::prepare(double sampleRate, int maximumBlockSize,
     // rate conversion happens only after the complete nominal TF1 signal path.
     miniDexed = std::make_unique<MiniDexedCore>(maxActiveNotes, tf1InternalSampleRate);
     miniDexed->setFirstNotePriority(true);
+    miniDexed->setHardwareModel(hardwareModel);
+    miniDexed->setModuleSeed(static_cast<unsigned int>(moduleIndex + 1));
+    noiseState = 0x9e3779b9u ^ (static_cast<uint32_t>(moduleIndex + 1) * 0x85ebca6bu);
+    noiseLpCoeff = static_cast<float>(std::exp(-2.0 * 3.14159265358979323846 * std::min(20000.0, 0.45 * hostSampleRate) / hostSampleRate));
+    noiseLp = 0.0f;
+    {
+        // Deterministic crystal tolerance per module (+-70 ppm => +-0.12 cents).
+        uint32_t x = static_cast<uint32_t>(moduleIndex + 1) * 0x9e3779b1u;
+        x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+        const double ppm = (static_cast<double>(x & 0xffffu) / 32767.5 - 1.0) * 70.0;
+        clockOffsetCents = static_cast<float>(1200.0 * std::log2(1.0 + ppm * 1.0e-6));
+    }
+    applyHardwareOptions();
     prepareResampler(maximumBlockSize);
     resetAudioPipeline();
     syncMiniDexedState();
+}
+
+void Tx816Tf1Engine::AnalogOutputStage::prepare(double sampleRate, int module)
+{
+    // Deterministic per-module tolerance (+/-5 % parts, +/-0.1 dB gain).
+    auto tolerance = [module](int salt) {
+        uint32_t x = static_cast<uint32_t>(module + 1) * 2654435761u + static_cast<uint32_t>(salt) * 40503u;
+        x ^= x >> 15; x *= 0x2c1b3c6du; x ^= x >> 12; x *= 0x297a2d39u; x ^= x >> 15;
+        return static_cast<float>(x & 0xffffu) / 32767.5f - 1.0f; // -1..+1
+    };
+    const double fs = std::max(1.0, sampleRate);
+    const double pi = 3.14159265358979323846;
+
+    const double dcHz = 7.5 * (1.0 + 0.05 * tolerance(1));
+    dcCoeff = static_cast<float>(std::exp(-2.0 * pi * dcHz / fs));
+
+    // First-order all-pass with its corner well above the musical range
+    // (18-24 kHz): phase difference between modules stays below a few degrees
+    // through the midrange, so there is no audible comb in mono.
+    const double apHz = std::min(0.45 * fs, 21000.0 * (1.0 + 0.12 * tolerance(2)));
+    const double t = std::tan(pi * apHz / fs);
+    apCoeff = static_cast<float>((t - 1.0) / (t + 1.0));
+
+    const double lpHz = std::min(0.49 * fs, 30000.0 * (1.0 + 0.05 * tolerance(3)));
+    lpCoeff = static_cast<float>(std::exp(-2.0 * pi * lpHz / fs));
+
+    gain = std::pow(10.0f, 0.1f * tolerance(4) / 20.0f);
+    drive = 0.55f * (1.0f + 0.04f * tolerance(5));
+    bias = 0.06f * (1.0f + 0.10f * tolerance(6));
+    biasOffset = std::tanh(bias);
+    reset();
+}
+
+void Tx816Tf1Engine::AnalogOutputStage::process(float* samples, int numSamples)
+{
+    const float norm = 1.0f / (drive * (1.0f - biasOffset * biasOffset));
+    for (int i = 0; i < numSamples; ++i)
+    {
+        float x = samples[i] * gain;
+
+        // Soft asymmetric transfer, unity small-signal slope; the static offset
+        // is removed so silence stays silent.
+        x = (std::tanh(drive * x + bias) - biasOffset) * norm;
+
+        const float ap = apCoeff * x + apX - apCoeff * apY;
+        apX = x; apY = ap;
+
+        lpY = ap + lpCoeff * (lpY - ap);
+
+        const float dc = lpY - dcX + dcCoeff * dcY;
+        dcX = lpY; dcY = dc;
+        samples[i] = (std::abs(dc) < 1.0e-20f) ? 0.0f : dc;
+    }
 }
 
 void Tx816Tf1Engine::release()
@@ -135,6 +202,7 @@ void Tx816Tf1Engine::resetAudioPipeline()
     internalSampleCursor = 0;
     scheduledEventRead = scheduledEventWrite = scheduledEventCount = 0;
     std::fill(internalRing.begin(), internalRing.end(), 0.0f);
+    analogStage.reset();
 }
 
 void Tx816Tf1Engine::process(juce::AudioBuffer<float>& monoOutput, juce::MidiBuffer& midiMessages)
@@ -157,6 +225,30 @@ void Tx816Tf1Engine::process(juce::AudioBuffer<float>& monoOutput, juce::MidiBuf
     const float tf1Gain = getOutputAttenuatorGain();
     if (tf1Gain != 1.0f)
         juce::FloatVectorOperations::multiply(output, tf1Gain, numSamples);
+
+    // Per-module analog output stage (hardware model only): this is where the
+    // discrete TF1 outputs get their warmth - a coupling-capacitor high-pass,
+    // a smooth asymmetric op-amp/transformer curve (low-order, mostly 2nd
+    // harmonic, only noticeable when driven hot) and per-module tolerances.
+    // It is time-invariant, so stacked modules never flange or chorus.
+    if (hardwareModel) {
+        if (noiseGain > 0.0f) {
+            // Analog noise floor of this module's output: independent per TF1,
+            // after the DAC-reference attenuator, gently band-limited.
+            for (int i = 0; i < numSamples; ++i) {
+                uint32_t x = noiseState;
+                x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+                const float u1 = static_cast<float>(x >> 8) * (1.0f / 16777216.0f);
+                x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+                const float u2 = static_cast<float>(x >> 8) * (1.0f / 16777216.0f);
+                noiseState = x;
+                const float white = (u1 + u2 - 1.0f) * noiseGain;
+                noiseLp = white + noiseLpCoeff * (noiseLp - white);
+                output[i] += noiseLp;
+            }
+        }
+        analogStage.process(output, numSamples);
+    }
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -274,6 +366,35 @@ float Tx816Tf1Engine::resampleAtHostSample(uint64_t absoluteHostSample) const
 
 void Tx816Tf1Engine::setReverbEnabled(bool enabled) { reverbEnabled = enabled; }
 
+void Tx816Tf1Engine::setHardwareOptions(const Tx816HardwareOptions& options)
+{
+    if (options == hardwareOptions)
+        return;
+    hardwareOptions = options;
+    applyHardwareOptions();
+}
+
+void Tx816Tf1Engine::applyHardwareOptions()
+{
+    if (miniDexed != nullptr) {
+        miniDexed->setHardwareDacMode(hardwareOptions.dacMode);
+        miniDexed->setHardwareCompanderError(hardwareOptions.companderError);
+        miniDexed->setHardwareTdmMix(hardwareOptions.tdmMix);
+    }
+    // Two summed uniforms give a triangular distribution with RMS 1/sqrt(6).
+    noiseGain = hardwareOptions.noiseFloorDb <= -120.0f
+        ? 0.0f
+        : std::pow(10.0f, hardwareOptions.noiseFloorDb / 20.0f) * 2.4494897f;
+}
+
+void Tx816Tf1Engine::setHardwareModel(bool enabled)
+{
+    hardwareModel = enabled;
+    if (miniDexed != nullptr)
+        miniDexed->setHardwareModel(enabled);
+    applyRackDetune();
+}
+
 void Tx816Tf1Engine::panic()
 {
     if (miniDexed != nullptr)
@@ -343,9 +464,12 @@ int32_t Tx816Tf1Engine::controllerMasterTuneFromCents(double cents)
 
 void Tx816Tf1Engine::setMasterTuneCents(float cents)
 {
-    auto& function = functionBank[(size_t) currentProgram];
-    function.masterTuneRaw = quantizeMasterTuneRaw(cents);
-    const double quantizedCents = masterTuneCentsFromRaw(function.masterTuneRaw);
+    // TUNE MASTER PITCH is a module setting on the TF1: "All 32 voices will be
+    // equally modified", so every Function Memory carries the same value.
+    const uint8_t raw = quantizeMasterTuneRaw(cents);
+    for (auto& function : functionBank)
+        function.masterTuneRaw = raw;
+    const double quantizedCents = masterTuneCentsFromRaw(raw);
     controllers.masterTune = controllerMasterTuneFromCents(quantizedCents);
     if (miniDexed != nullptr)
         miniDexed->setMasterTune(quantizedCents);
@@ -355,8 +479,13 @@ void Tx816Tf1Engine::setMasterTuneCents(float cents)
 void Tx816Tf1Engine::setRackDetuneCents(float cents)
 {
     rackDetuneCents = juce::jlimit(-100.0f, 100.0f, cents);
+    applyRackDetune();
+}
+
+void Tx816Tf1Engine::applyRackDetune()
+{
     if (miniDexed != nullptr)
-        miniDexed->setRackDetune(rackDetuneCents);
+        miniDexed->setRackDetune(rackDetuneCents + (hardwareModel ? clockOffsetCents : 0.0f));
 }
 
 float Tx816Tf1Engine::getMasterTuneCents() const
@@ -381,11 +510,13 @@ uint8_t Tx816Tf1Engine::getOutputAttenuator() const
 
 float Tx816Tf1Engine::outputAttenuatorGain(uint8_t value)
 {
-    // TX816 performance data encodes the TF1 output as:
-    // 7=127, 6=63, 5=31, 4=15, 3=7, 2=3, 1=1, 0=1.
-    const unsigned setting = static_cast<unsigned>(juce::jlimit(0, 7, static_cast<int>(value)));
-    const unsigned amplitude = setting == 0 ? 1u : (127u >> (7u - setting));
-    return static_cast<float>(amplitude) / 127.0f;
+    // TX816 owner's manual, ATTENUATE OUTPUT LEVEL: the level is reduced "in
+    // 5 dB steps from 7 (its normal setting) thru 0" (0 = -35 dB).
+    static const float gains[8] = {
+        0.01778279f, 0.03162278f, 0.05623413f, 0.1f,
+        0.17782794f, 0.31622777f, 0.56234133f, 1.0f
+    };
+    return gains[juce::jlimit(0, 7, static_cast<int>(value))];
 }
 
 float Tx816Tf1Engine::getOutputAttenuatorGain() const
@@ -582,7 +713,7 @@ void Tx816Tf1Engine::syncMiniDexedState()
     miniDexed->setModulation(2, controllers.breath.range, modulationTarget(controllers.breath));
     miniDexed->setModulation(4, controllers.foot.range, modulationTarget(controllers.foot));
     miniDexed->setModulation(128, controllers.at.range, modulationTarget(controllers.at));
-    miniDexed->setRackDetune(rackDetuneCents);
+    applyRackDetune();
 }
 
 void Tx816Tf1Engine::writeStateXml(juce::XmlElement& xml)
@@ -592,6 +723,7 @@ void Tx816Tf1Engine::writeStateXml(juce::XmlElement& xml)
     xml.setAttribute("engineType", engineType);
     xml.setAttribute("monoMode", monoMode ? 1 : 0);
     xml.setAttribute("reverbEnabled", reverbEnabled ? 1 : 0);
+    xml.setAttribute("hardwareModel", hardwareModel ? 1 : 0);
     xml.setAttribute("masterTune", controllers.masterTune);
     xml.setAttribute("masterTuneRaw", static_cast<int>(getMasterTuneRaw()));
     xml.setAttribute("opSwitch", controllers.opSwitch);
@@ -641,6 +773,7 @@ void Tx816Tf1Engine::restoreStateXml(const juce::XmlElement& xml)
     engineType = 1;
     monoMode = xml.getBoolAttribute("monoMode", monoMode);
     reverbEnabled = xml.getBoolAttribute("reverbEnabled", reverbEnabled);
+    setHardwareModel(xml.getBoolAttribute("hardwareModel", true));
     controllers.masterTune = xml.getIntAttribute("masterTune", controllers.masterTune);
     controllers.portamento_cc = xml.getIntAttribute("portamento", controllers.portamento_cc);
     controllers.portamento_enable_cc = controllers.portamento_cc > 1;
@@ -703,18 +836,23 @@ void Tx816Tf1Engine::restoreStateXml(const juce::XmlElement& xml)
     syncMiniDexedState();
 }
 
-void Tx816Tf1Engine::resetToInitVoice()
+const uint8_t* Tx816Tf1Engine::getInitVoice()
 {
-    const uint8_t initVoice[] =
+    static const uint8_t initVoice[155] =
       { 99,99,99,99,99,99,99,0,0,0,0,0,0,0,0,0,0,0,1,0,7,
         99,99,99,99,99,99,99,0,0,0,0,0,0,0,0,0,0,0,1,0,7,
         99,99,99,99,99,99,99,0,0,0,0,0,0,0,0,0,0,0,1,0,7,
         99,99,99,99,99,99,99,0,0,0,0,0,0,0,0,0,0,0,1,0,7,
         99,99,99,99,99,99,99,0,0,0,0,0,0,0,0,0,0,0,1,0,7,
-        99,99,99,99,99,99,99,0,0,0,0,0,0,0,0,99,0,1,0,7,
+        99,99,99,99,99,99,99,0,0,0,0,0,0,0,0,0,99,0,1,0,7,
         99,99,99,99,50,50,50,50,0,0,1,35,0,0,0,1,0,3,24,
         73,78,73,84,32,86,79,73,67,69 };
-    std::memcpy(data, initVoice, sizeof(initVoice));
+    return initVoice;
+}
+
+void Tx816Tf1Engine::resetToInitVoice()
+{
+    std::memcpy(data, getInitVoice(), 155);
     unpackOpSwitch(0x3f);
     syncMiniDexedState();
 }
@@ -758,7 +896,10 @@ bool Tx816Tf1Engine::applyPerformanceParameter(int parameter, int value)
         case 15: function.breathRange = sensitivityToInternal(cleanValue); break;
         case 16: function.breathTarget = static_cast<uint8_t>(cleanValue & 0x07); break;
         case 26: function.outputAttenuator = static_cast<uint8_t>(cleanValue & 0x07); break;
-        case 64: function.masterTuneRaw = static_cast<uint8_t>(cleanValue); break;
+        case 64:
+            for (auto& entry : functionBank)
+                entry.masterTuneRaw = static_cast<uint8_t>(cleanValue);
+            break;
         default: return false;
     }
 

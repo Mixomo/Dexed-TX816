@@ -36,6 +36,11 @@ public:
     void panic();
     void allNotesOff();
     void setFirstNotePriority(bool enabled);
+    void setHardwareModel(bool enabled);
+    void setModuleSeed(unsigned int seed);
+    void setHardwareDacMode(int mode);
+    void setHardwareCompanderError(float amount);
+    void setHardwareTdmMix(bool enabled);
     bool peekStatus(Status& status) const;
 
 private:

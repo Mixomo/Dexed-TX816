@@ -72,7 +72,7 @@ const int MAX_SCL_KBM_FILE_SIZE = 16384;
 */
 class DexedAudioProcessor  : public AudioProcessor, public AsyncUpdater, public MidiInputCallback
 {
-    enum class RealtimeCommandType : uint8_t { SetDxValue, SetProgram, SetMono, SetTune, SetEngine, SetReverb, SetTuning, LoadCartridge, CloneState, LoadVoice, Panic };
+    enum class RealtimeCommandType : uint8_t { SetDxValue, SetProgram, SetMono, SetTune, SetEngine, SetReverb, SetHardwareModel, SetTuning, LoadCartridge, CloneState, LoadVoice, Panic };
     struct RealtimeCommand {
         RealtimeCommandType type {};
         uint8_t slot {};
@@ -196,7 +196,6 @@ class DexedAudioProcessor  : public AudioProcessor, public AsyncUpdater, public 
     
     void unpackOpSwitch(char packOpValue);
     void packOpSwitch();
-    void syncSelectedTf1ToProcessor();
     void syncProcessorToSelectedTf1();
 
     float zoomFactor = 1;
@@ -209,6 +208,7 @@ class DexedAudioProcessor  : public AudioProcessor, public AsyncUpdater, public 
     bool previousRackPower = true;
 
 public :
+    void syncSelectedTf1ToProcessor();
     // in MIDI units (0x4000 is neutral)
     Controllers controllers;
     StringArray programNames;
@@ -236,8 +236,25 @@ public :
     void cloneTx816Slot(int sourceSlot, int destSlot);
     void unloadTx816Slot(int slot);
     void loadTx816GlobalStack(int program);
+    // Rack limiter state: stereo-linked gain, instant attack, smooth release.
+    float limiterGain = 1.0f;
+    // On-screen keyboard velocity (1..127) and touch mode (velocity from the
+    // vertical click position on the key).
+    int tx816KeyboardVelocity = 100;
+    // Name of the master preset last loaded (shown in the MASTER PRESET field)
+    // and whether the mixer was edited since; per-slot TF1 preset names.
+    String tx816MasterPresetName;
+    bool tx816MasterPresetEdited = false;
+    std::array<String, Tx816RackState::numSlots> tx816ModulePresetNames;
+    bool tx816KeyboardTouch = false;
+    float limiterReleaseCoeff = 0.9995f;
     void loadTx816BuiltinRackPreset(int presetIndex, int program);
+    static int getNumTx816BuiltinRackPresets();
+    static String getTx816BuiltinRackPresetName(int index);
+    static String getTx816BuiltinRackPresetCategory(int index);
     void setTx816SlotReverb(int slot, bool enabled);
+    // TF1 hardware model on every module (default on); off = MiniDexed reference path.
+    void setTx816HardwareModel(bool enabled);
     void setTx816RackReverb(bool enabled);
     File getTx816PresetDirectory(bool rackPreset) const;
     bool exportTx816RackPreset(const File& file);
@@ -330,6 +347,10 @@ public :
     const String getProgramName (int index) override;
     void changeProgramName(int index, const String& newName) override;
     void resetToInitVoice() ;
+    // Installs an unpacked 155-byte voice into the selected TF1: through the
+    // realtime queue while audio runs, directly otherwise. Keeps the
+    // processor's editor copy (data/controllers) in step.
+    bool loadVoiceIntoSelectedTf1(const uint8_t* voice155);
     
     //==============================================================================
     void getStateInformation (MemoryBlock& destData) override;

@@ -114,6 +114,11 @@ void MiniDexedCore::pitchBend(int value) { impl->synth.setPitchbend(static_cast<
 void MiniDexedCore::panic() { impl->synth.panic(); }
 void MiniDexedCore::allNotesOff() { impl->synth.releaseAllNotes(); }
 void MiniDexedCore::setFirstNotePriority(bool enabled) { impl->synth.setFirstNotePriority(enabled); }
+void MiniDexedCore::setHardwareModel(bool enabled) { impl->synth.setHardwareModel(enabled); }
+void MiniDexedCore::setModuleSeed(unsigned int seed) { impl->synth.setHardwareModuleSeed(seed); }
+void MiniDexedCore::setHardwareDacMode(int mode) { impl->synth.setHardwareDacMode(mode); }
+void MiniDexedCore::setHardwareCompanderError(float amount) { impl->synth.setHardwareCompanderError(amount); }
+void MiniDexedCore::setHardwareTdmMix(bool enabled) { impl->synth.setHardwareTdmMix(enabled); }
 bool MiniDexedCore::peekStatus(Status& status) const
 {
     MiniDexedVoiceStatus mini {};

@@ -4,6 +4,8 @@
 
 Dexed TX816 is a Windows VST3 FM rack instrument. It runs eight isolated TF1-style DX7 tone generators using the vendored [Synth_Dexed](https://codeberg.org/dcoredump/Synth_Dexed) core and [MiniDexed's](https://github.com/probonopd/MiniDexed) default EngineType=1 MKI path, matching [Dexed](https://github.com/asb2m10/dexed) desktop's MkI engine selection, with per-module cartridges, programs, mixer controls and modern rack effects.
 
+**Current version: V2** (see the [changelog](#changelog)).
+
 Dexed TX816 is inspired by the Yamaha TX816 architecture. It is not affiliated with Yamaha and is not presented as an electrical or firmware-level hardware reproduction.
 
 ## Included capabilities
@@ -12,11 +14,38 @@ Dexed TX816 is inspired by the Yamaha TX816 architecture. It is not affiliated w
 - MiniDexed-compatible base path per TF1: Synth_Dexed voice allocation, oscillator/envelope/LFO arithmetic, DC blocker, velocity modes and deterministic engine lifecycle.
 - Common or per-module routing, module/rack metering and a transparent post-sum rack peak limiter.
 - Safe unison stacking: the selected TF1's actual cartridge is cloned to all eight engines, mixer levels return to the safe RAW value, and pan, detune, reverb and limiter state are preserved.
-- Built-in rack presets: **TX816 RAW** (centred, concert-pitch and dry) and **Wide Sound** (L100 to R100, symmetric -7.5 to +7.5 cent detune and optional modern reverb).
+- Optional TF1 hardware model (on by default): COM carrier compensation, 12-bit DAC with 2-bit scaler and per-module scaler tolerance, TDM voice mixing, 16 kHz output filter, analog output stage with selectable noise floor, and a per-module crystal tolerance so stacked modules drift slowly against each other like real units.
+- Built-in master presets grouped as **Accurate**, **Raw**, **Neutral** and **Creative**: studio stacks on the TF1's 1.2-cent tune steps, mono-desk and two-bus set-ups, pan-only spreads, a clean converter, wide mirrors, ensemble detune, reverb stacks and a worn vintage unit. Detunes are small and centred on concert pitch (no two modules more than 15 cents apart), so stacks thicken without sounding honky-tonk. The preset field keeps the loaded preset and marks it with `*` once the mixer is edited.
+- Transparent per-sample rack limiter (0.98 ceiling, stereo-linked).
+- On-screen keyboard velocity slider and TOUCH mode; MIDI velocity follows the DX7 velocity curve.
 - Module and full-rack preset import/export plus plug-in state restoration.
 - Pronounced, gain-compensated per-module reverb with synchronized rack-wide control and global rack-frame help.
 - Bidirectional Advanced Dexed Editor synchronization for cartridge, program and voice parameters.
 - Fixed-scale GUI, optional control and keyboard areas, and an in-plug-in help panel.
+
+## Changelog
+
+### V2 - 2026-11-28
+
+Sound and hardware parity
+- New TF1 hardware model: COM carrier compensation, 12-bit DAC + 2-bit scaler with per-module scaler tolerance (compander error), TDM voice mixing, 16 kHz output filter and analog output stage with configurable noise floor (OUTPUT STAGE controls in the RACK section).
+- +6 dB output-stage make-up gain: two-carrier voices sit at the Dexed reference level while multi-carrier algorithms keep the hardware balance.
+- Per-module crystal tolerance (about +-0.12 cents): eight modules at 0 cents are no longer frozen copies of one TF1.
+- Master presets redesigned: symmetric, small detunes centred on concert pitch (no more honky-tonk), each stereo side holds sharp and flat modules; Accurate presets use the TF1 1.2-cent tune steps. New presets include Studio Stack, Mono Desk Stack, Mirror Pairs, Two-Bus Thick, Hall Stack, Worn Vintage Unit and Ethereal Wall.
+- Wide Sound now spreads by pan only (no detune).
+- Real rack limiter: per-sample, stereo-linked, instant attack, 80 ms release, 0.98 ceiling.
+
+Interface
+- Redesigned hardware-style rack and control area: MASTER plate (preset, import/export, master volume, limiter, reverb all, help, SCALE), VOICE / MIXER / RACK sections, per-module REVERB button, LED toggles and fader controls.
+- Master and TF1 preset dropdowns keep the loaded preset in the field (`*` when edited); the name is saved with the session.
+- On-screen keyboard VELOCITY slider and TOUCH mode.
+
+Verification
+- New smoke tests: hardware level vs reference, velocity curve, limiter ceiling, preset detune sanity (pitch centre, per-side tuning, maximum spread, 1.2-cent grid), stereo width, mono compatibility and "not one TF1 louder" checks for stack presets, crystal drift, and preset-name persistence.
+
+### V1
+
+- First release: eight TF1 modules on the MiniDexed/Synth_Dexed core, per-module cartridges and mixer, rack presets, reverb, Advanced Dexed Editor synchronization.
 
 ## Install 
 
@@ -69,7 +98,7 @@ cmake --build build-tx816 --config Release --target TX816_VST3
 
 ## Verification
 
-`TX816SmokeTest` covers MIDI routing, virtual-keyboard MIDI, deterministic MiniDexed tone-generator behaviour, rack presets, cartridge stacking, level protection, state/preset round trips, advanced-editor publication, post-warm-up allocation detection and concurrent control stress.
+`TX816SmokeTest` covers the TF1 hardware model (level, velocity, DAC/TDM/noise, crystal drift), master-preset tuning sanity, stack stereo width and mono compatibility, the rack limiter, MIDI routing, virtual-keyboard MIDI, deterministic MiniDexed tone-generator behaviour, rack presets, cartridge stacking, level protection, state/preset round trips, advanced-editor publication, post-warm-up allocation detection and concurrent control stress.
 
 ```powershell
 cmake --build build-tx816 --config Debug --target TX816SmokeTest

@@ -234,11 +234,36 @@ void DexedAudioProcessor::unpackOpSwitch(char packOpValue) {
 }
 
 int DexedAudioProcessor::updateProgramFromSysex(const uint8_t *rawdata) {
-    auto* engine = tx816Tf1Engines[(size_t) tx816Rack.selectedSlot].get();
-    const int result = engine != nullptr ? engine->updateProgramFromSysex(rawdata) : 1;
-    syncSelectedTf1ToProcessor();
+    if (rawdata == nullptr || sysexChecksum(rawdata, 155) != rawdata[155])
+        return 1;
+    return loadVoiceIntoSelectedTf1(rawdata) ? 0 : 1;
+}
+
+bool DexedAudioProcessor::loadVoiceIntoSelectedTf1(const uint8_t* voice155) {
+    if (voice155 == nullptr)
+        return false;
+    const auto slot = (size_t) tx816Rack.selectedSlot;
+    if (slot >= tx816Tf1Engines.size() || tx816Tf1Engines[slot] == nullptr)
+        return false;
+
+    uint8_t sysexVoice[156];
+    memcpy(sysexVoice, voice155, 155);
+    sysexVoice[155] = sysexChecksum(sysexVoice, 155);
+
+    // Editor copy first so the GUI shows the new voice immediately.
+    memcpy(data, sysexVoice, 155);
+    unpackOpSwitch(0x3f);
+
+    bool ok;
+    if (realtimeReady) {
+        ok = enqueueVoiceCommand((uint8_t) slot, sysexVoice);
+    } else {
+        ok = tx816Tf1Engines[slot]->updateProgramFromSysex(sysexVoice) == 0;
+        syncSelectedTf1ToProcessor();
+    }
+    forceRefreshUI = true;
     triggerAsyncUpdate();
-    return result;
+    return ok;
 }
 
 void DexedAudioProcessor::setupStartupCart() {
@@ -264,12 +289,7 @@ void DexedAudioProcessor::setupStartupCart() {
 }
 
 void DexedAudioProcessor::resetToInitVoice() {
-    auto* engine = tx816Tf1Engines[(size_t) tx816Rack.selectedSlot].get();
-    if (engine != nullptr) {
-        engine->resetToInitVoice();
-        syncSelectedTf1ToProcessor();
-    }
-    triggerAsyncUpdate();
+    loadVoiceIntoSelectedTf1(Tx816Tf1Engine::getInitVoice());
 }
 
 void DexedAudioProcessor::copyToClipboard(int srcOp) {
@@ -364,6 +384,12 @@ void DexedAudioProcessor::getStateInformation(MemoryBlock& destData) {
     dexedState.setAttribute("opSwitch", controllers.opSwitch);
     dexedState.setAttribute("transpose12AsScale", controllers.transpose12AsScale ? 1 : 0 );
     dexedState.setAttribute("mpeEnabled", controllers.mpeEnabled ? 1 : 0 );
+    dexedState.setAttribute("tx816KeyboardVelocity", tx816KeyboardVelocity);
+    dexedState.setAttribute("tx816MasterPresetName", tx816MasterPresetName);
+    dexedState.setAttribute("tx816MasterPresetEdited", tx816MasterPresetEdited ? 1 : 0);
+    for (int slot = 0; slot < Tx816RackState::numSlots; ++slot)
+        dexedState.setAttribute("tx816ModulePresetName" + String(slot), tx816ModulePresetNames[(size_t) slot]);
+    dexedState.setAttribute("tx816KeyboardTouch", tx816KeyboardTouch ? 1 : 0);
     dexedState.setAttribute("mpePitchBendRange", controllers.mpePitchBendRange );
     dexedState.setAttribute("monoMode", monoMode ? 1 : 0);
     dexedState.setAttribute("portamento", controllers.portamento_cc);
@@ -488,7 +514,12 @@ bool DexedAudioProcessor::applyTx816RackPresetXml(const XmlElement& preset)
 bool DexedAudioProcessor::importTx816RackPreset(const File& file)
 {
     std::unique_ptr<XmlElement> preset(XmlDocument::parse(file.loadFileAsString()));
-    return preset != nullptr && applyTx816RackPresetXml(*preset);
+    const bool loaded = preset != nullptr && applyTx816RackPresetXml(*preset);
+    if (loaded) {
+        tx816MasterPresetName = file.getFileNameWithoutExtension();
+        tx816MasterPresetEdited = false;
+    }
+    return loaded;
 }
 
 bool DexedAudioProcessor::exportTx816ModulePreset(int slot, const File& file)
@@ -518,6 +549,8 @@ bool DexedAudioProcessor::importTx816ModulePreset(int slot, const File& file)
 {
     slot = juce::jlimit(0, Tx816RackState::numSlots - 1, slot);
     std::unique_ptr<XmlElement> preset(XmlDocument::parse(file.loadFileAsString()));
+    if (preset != nullptr)
+        tx816ModulePresetNames[(size_t) slot] = file.getFileNameWithoutExtension();
     if (preset == nullptr || !preset->hasTagName("tx816ModulePreset"))
         return false;
 
@@ -590,6 +623,12 @@ void DexedAudioProcessor::setStateInformation(const void* source, int sizeInByte
 
     controllers.mpePitchBendRange = ( root->getIntAttribute("mpePitchBendRange", 24) );
     controllers.mpeEnabled = ( root->getIntAttribute("mpeEnabled", 0) != 0 );
+    tx816KeyboardVelocity = juce::jlimit(1, 127, root->getIntAttribute("tx816KeyboardVelocity", tx816KeyboardVelocity));
+    tx816MasterPresetName = root->getStringAttribute("tx816MasterPresetName", tx816MasterPresetName);
+    tx816MasterPresetEdited = root->getIntAttribute("tx816MasterPresetEdited", tx816MasterPresetEdited ? 1 : 0) != 0;
+    for (int slot = 0; slot < Tx816RackState::numSlots; ++slot)
+        tx816ModulePresetNames[(size_t) slot] = root->getStringAttribute("tx816ModulePresetName" + String(slot), tx816ModulePresetNames[(size_t) slot]);
+    tx816KeyboardTouch = root->getIntAttribute("tx816KeyboardTouch", tx816KeyboardTouch ? 1 : 0) != 0;
 
     controllers.portamento_cc = ( root->getIntAttribute("portamento", 0) );
     controllers.portamento_enable_cc = controllers.portamento_cc > 1;

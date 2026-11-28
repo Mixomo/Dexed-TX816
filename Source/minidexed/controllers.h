@@ -125,6 +125,10 @@ class Controllers {
 
     uint8_t opSwitch;
 
+    // TX816/TF1 hardware model (YM21280 OPS behaviour that msfa omits):
+    // per-algorithm carrier compensation (COM) and per-voice DAC word format.
+    bool hardwareModel = false;
+
     FmMod wheel;
     FmMod foot;
     FmMod breath;

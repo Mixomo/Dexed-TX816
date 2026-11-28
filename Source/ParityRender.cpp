@@ -64,6 +64,7 @@ std::vector<float> renderProgram(const Cartridge& cartridge, int program,
     engine.setCurrentProgram(program);
     engine.setReverbEnabled(false);
     engine.setOutputAttenuator(7);
+    engine.setHardwareModel(false); // parity is measured against the MiniDexed/Dexed reference path
     engine.prepare(sampleRate, blockSize, tuning, nullptr);
 
     std::vector<float> result(static_cast<std::size_t>(totalSamples), 0.0f);

@@ -3,6 +3,7 @@
 #include "JuceHeader.h"
 
 #include "MiniDexedCore.h"
+#include "Tx816RackState.h"
 #include "PluginData.h"
 #include "msfa/controllers.h"
 #include "msfa/dx7note.h"
@@ -16,11 +17,11 @@
 class Tx816Tf1Engine
 {
 public:
-    static constexpr int maxActiveNotes = 128;
+    // TX816 owner's manual specification: "Polyphonic-16 (first note priority)".
+    static constexpr int maxActiveNotes = 16;
 
-    // Yamaha service data gives a 9.4265 MHz TF1 master clock. The six-operator,
-    // The TF1 clock-derived synthesis domain remains fixed at masterClock / 192.
-    // Digital rack polyphony is no longer capped to the hardware sixteen voices.
+    // Yamaha service data gives a 9.4265 MHz TF1 master clock; the six-operator
+    // TF1 synthesis domain is fixed at masterClock / 192 (49.096 kHz).
     static constexpr double tf1MasterClockHz = 9'426'500.0;
     static constexpr double tf1InternalSampleRate = tf1MasterClockHz / 192.0;
     static constexpr int internalRenderQuantum = 64;
@@ -87,6 +88,13 @@ public:
     int getEngineType() const;
     void setNormalizeDxVelocity(bool shouldNormalize);
     void setReverbEnabled(bool shouldEnable);
+    // TF1 hardware model (COM, DAC word, free-running phase, module timing).
+    void setHardwareModel(bool shouldModelHardware);
+    bool isHardwareModel() const { return hardwareModel; }
+    // Output-stage options (DAC, scaler error, TDM mix, noise floor). Cheap
+    // to call every block: only changes are applied.
+    void setHardwareOptions(const Tx816HardwareOptions& options);
+    const Tx816HardwareOptions& getHardwareOptions() const { return hardwareOptions; }
     bool isReverbEnabled() const { return reverbEnabled; }
     void setTuning(std::shared_ptr<TuningState> tuning);
     void copyStateTo(uint8_t* destData, Controllers& destControllers, Cartridge& destCartridge,
@@ -97,12 +105,30 @@ public:
     void writeStateXml(juce::XmlElement& xml);
     void restoreStateXml(const juce::XmlElement& xml);
     void resetToInitVoice();
+    // DX7 "INIT VOICE" in unpacked 155-byte voice format.
+    static const uint8_t* getInitVoice();
     bool peekVoiceStatus(VoiceStatus& status);
 
     Controllers controllers;
     Cartridge cartridge;
     uint8_t data[161] = {};
     float vuSignal = 0.0f;
+
+    // Per-module analog output stage (DAC buffer op-amp, output coupling and
+    // balanced line driver). Static and per-module: component tolerances give
+    // each TF1 its own gain and corner frequencies.
+    struct AnalogOutputStage
+    {
+        float dcCoeff = 0.9986f, dcX = 0.0f, dcY = 0.0f;   // coupling capacitor HPF
+        float apCoeff = 0.0f, apX = 0.0f, apY = 0.0f;      // line driver HF phase (1st order)
+        float lpCoeff = 0.0f, lpY = 0.0f;                  // output RC (gentle HF rounding)
+        float gain = 1.0f;                                 // channel gain tolerance
+        float drive = 0.55f, bias = 0.06f, biasOffset = 0.0f;
+        void prepare(double sampleRate, int module);
+        void reset() { dcX = dcY = apX = apY = lpY = 0.0f; }
+        void process(float* samples, int numSamples);
+    };
+    AnalogOutputStage analogStage;
     double vuDecayFactor = 0.999361;
     bool refreshVoice = false;
 
@@ -130,7 +156,18 @@ private:
     int currentProgram = 0;
     juce::Reverb reverb;
     bool reverbEnabled = false;
+    bool hardwareModel = true;
+    Tx816HardwareOptions hardwareOptions;
+    void applyHardwareOptions();
+    // Analog output noise (op-amps, DAC reference, S/H switches).
+    uint32_t noiseState = 0x9e3779b9u;
+    float noiseGain = 0.0f, noiseLpCoeff = 0.0f, noiseLp = 0.0f;
     float rackDetuneCents = 0.0f;
+    // Hardware model: each TF1 runs from its own crystal. A +-70 ppm part
+    // tolerance is a fixed pitch offset of up to +-0.12 cents per module, so
+    // eight modules tuned "to zero" still drift slowly against each other.
+    float clockOffsetCents = 0.0f;
+    void applyRackDetune();
     int moduleIndex = 0;
 
     FunctionBank functionBank {};

@@ -22,6 +22,7 @@
 #include "exp2.h"
 #include "controllers.h"
 #include "dx7note.h"
+#include "fm_core.h"
 #include "porta.h"
 //#include <cmath>
 
@@ -152,6 +153,8 @@ Dx7Note::Dx7Note() {
   for (int op = 0; op < 6; op++) {
     params_[op].phase = 0;
     params_[op].gain_out = 0;
+    params_[op].freq = 0;
+    params_[op].level_in = 0;
   }
 }
 
@@ -246,6 +249,26 @@ void Dx7Note::compute(int32_t *buf, int32_t lfo_val, int32_t lfo_delay, const Co
   amd_mod = std::max((1 << 24) - amod_3, amd_mod);
 
   // ==== OP RENDER ====
+  int32_t previousFreq[6];
+  const bool resolveJitter = pendingJitterQ16_ >= 0;
+  if (resolveJitter)
+    for (int op = 0; op < 6; op++)
+      previousFreq[op] = params_[op].freq;
+
+  // YM21280 COM compensation: every output (carrier) operator is attenuated by
+  // log2(number of carriers) using the OPS ROM's 3-bit-fraction values
+  // (0, 1.000, 1.625, 2.000, 2.375, 2.625). Modulators are not scaled.
+  int32_t comAttenuation = 0;
+  uint8_t carrierMask = 0;
+  if (ctrls->hardwareModel) {
+    static const int32_t comEighths[7] = { 0, 0, 8, 13, 16, 19, 21 };
+    const FmAlgorithm &alg = FmCore::algorithms[algorithm_ & 31];
+    int carriers = 0;
+    for (int op = 0; op < 6; op++)
+      if ((alg.ops[op] & 3) == 0) { carrierMask |= (uint8_t)(1 << op); ++carriers; }
+    comAttenuation = comEighths[carriers] << 21; // Q24 log2 units
+  }
+
   for (int op = 0; op < 6; op++) {
     // if ( ctrls->opSwitch[op] == '0' )  {
     if (!(ctrls->opSwitch & (1 << op)))  {
@@ -281,6 +304,11 @@ void Dx7Note::compute(int32_t *buf, int32_t lfo_val, int32_t lfo_delay, const Co
         uint32_t ldiff = (uint32_t)(((uint64_t)level) * (((uint64_t)pt << 4)) >> 28);
         level -= ldiff;
       }
+      if (comAttenuation != 0 && (carrierMask & (1 << op))) {
+        level -= comAttenuation;
+        if (level < 0)
+          level = 0;
+      }
       params_[op].level_in = level;
     }
   }
@@ -304,7 +332,33 @@ void Dx7Note::compute(int32_t *buf, int32_t lfo_val, int32_t lfo_delay, const Co
     }
   }
 
+  if (resolveJitter) {
+    for (int op = 0; op < 6; op++) {
+      const int64_t freq = params_[op].freq;
+      if (pendingSync_) {
+        // Phase was cleared at the (late) key-on instant: at the shared grid
+        // time it is therefore freq * delay behind zero.
+        params_[op].phase = (int32_t)(uint32_t)(-((freq * pendingJitterQ16_) >> 16));
+      } else {
+        // Free-running: the old frequency persisted for the delay interval.
+        const int64_t delta = (((int64_t)previousFreq[op] - freq) * pendingJitterQ16_) >> 16;
+        params_[op].phase = (int32_t)((uint32_t)params_[op].phase + (uint32_t)delta);
+      }
+    }
+    pendingJitterQ16_ = -1;
+  }
+
   ctrls->core->render(buf, params_, algorithm_, fb_buf_, fb_shift_);
+}
+
+void Dx7Note::advanceIdle() {
+  for (int op = 0; op < 6; op++)
+    params_[op].phase = (int32_t)((uint32_t)params_[op].phase + ((uint32_t)params_[op].freq << LG_N));
+}
+
+void Dx7Note::setKeyOnJitter(int32_t jitterQ16, bool oscillatorSync) {
+  pendingJitterQ16_ = jitterQ16 < 0 ? 0 : jitterQ16;
+  pendingSync_ = oscillatorSync;
 }
 
 void Dx7Note::keyup() {

@@ -84,6 +84,18 @@ class DexedAudioProcessorEditor  : public AudioProcessorEditor, public ComboBox:
     ComboBox masterPreset;
     ComboBox modulePreset;
     ComboBox cloneTarget;
+    // TF1 output-stage emulation (rack-wide).
+    Label hwStageLabel;
+    ComboBox hwDacMode;
+    ComboBox hwCompander;
+    ComboBox hwNoise;
+    ToggleButton hwTdmButton;
+    ToggleButton moduleReverbButton;
+    Label keyboardVelocityLabel;
+    Slider keyboardVelocitySlider;
+    ToggleButton keyboardTouchButton;
+    void applyKeyboardVelocity();
+    void applyHardwareOptionsFromControls();
     ComboBox uiScale;
     TextButton loadModuleButton;
     TextButton unloadModuleButton;
@@ -140,7 +152,7 @@ public:
 
     static const int WINDOW_SIZE_X = 1440;
     static const int TX816_RACK_HEIGHT = 390;
-    static const int TX816_DROPDOWN_HEIGHT = 292;
+    static const int TX816_DROPDOWN_HEIGHT = 270;
     static const int TX816_KEYBOARD_HEIGHT = 124;
     static const int ADVANCED_EDITOR_HEIGHT = 674;
     static const int WINDOW_SIZE_Y = TX816_RACK_HEIGHT + TX816_DROPDOWN_HEIGHT + TX816_KEYBOARD_HEIGHT + 36;
